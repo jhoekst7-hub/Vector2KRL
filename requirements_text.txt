@@ -1,0 +1,9 @@
+# Install into the same interpreter used for the application.
+numpy
+scipy
+Pillow
+scikit-image
+fonttools
+pytesseract
+# OCR also needs the separately installed Tesseract executable on PATH.
+# Typed text and font comparison work without OCR/Tesseract.

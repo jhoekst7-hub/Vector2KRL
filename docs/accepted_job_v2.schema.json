@@ -1,0 +1,241 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vector2robot.local/schema/accepted-job-v2.json",
+  "title": "Vector2Robot accepted job",
+  "description": "Controller-neutral 2D contact paths in millimeters. Robot placement and tool orientation may remain unresolved until a cell profile is selected.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "units",
+    "frame_id",
+    "coordinate_frame",
+    "placement_transform",
+    "orientation_policy",
+    "travel_policy",
+    "tools",
+    "strokes",
+    "toolpath_summary",
+    "diagnostics"
+  ],
+  "properties": {
+    "schema_version": { "const": 2 },
+    "units": { "const": "mm" },
+    "frame_id": { "type": "string", "minLength": 1 },
+    "coordinate_frame": {
+      "type": "object",
+      "required": ["id", "handedness", "x_axis", "y_axis", "normal_axis"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "handedness": { "const": "right" },
+        "x_axis": { "type": "string" },
+        "y_axis": { "type": "string" },
+        "normal_axis": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "placement_transform": {
+      "type": "object",
+      "required": ["parent_frame_id", "translation_mm", "rotation_xyzw", "resolved"],
+      "allOf": [
+        {
+          "if": { "properties": { "resolved": { "const": true } }, "required": ["resolved"] },
+          "then": { "properties": { "parent_frame_id": { "type": "string", "minLength": 1 } } }
+        }
+      ],
+      "properties": {
+        "parent_frame_id": { "type": ["string", "null"] },
+        "translation_mm": { "$ref": "#/$defs/vec3" },
+        "rotation_xyzw": { "$ref": "#/$defs/quat" },
+        "resolved": { "type": "boolean" }
+      },
+      "additionalProperties": true
+    },
+    "orientation_policy": {
+      "type": "object",
+      "required": ["kind", "resolved"],
+      "properties": {
+        "kind": { "type": "string", "minLength": 1 },
+        "resolved": { "type": "boolean" }
+      },
+      "additionalProperties": true
+    },
+    "travel_policy": {
+      "type": "object",
+      "required": ["between_strokes", "requires_clearance_motion"],
+      "properties": {
+        "between_strokes": { "const": "cell_planner" },
+        "requires_clearance_motion": { "type": "boolean" }
+      },
+      "additionalProperties": true
+    },
+    "tools": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/tool" }
+    },
+    "strokes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/stroke" }
+    },
+    "toolpath_summary": {
+      "type": "object",
+      "required": ["stroke_count", "draw_length_mm", "travel_length_mm", "travel_before_mm", "tool_changes", "tools_used"],
+      "properties": {
+        "stroke_count": { "type": "integer", "minimum": 0 },
+        "draw_length_mm": { "type": ["number", "null"], "minimum": 0 },
+        "travel_length_mm": { "type": ["number", "null"], "minimum": 0 },
+        "travel_before_mm": { "type": ["number", "null"], "minimum": 0 },
+        "tool_changes": { "type": "integer", "minimum": 0 },
+        "tools_used": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true }
+      },
+      "additionalProperties": true
+    },
+    "diagnostics": {
+      "type": "object",
+      "required": ["warnings", "provenance"],
+      "properties": {
+        "warnings": { "type": "array", "items": { "type": "string" } },
+        "provenance": { "type": "object" }
+      },
+      "additionalProperties": true
+    },
+    "migration": { "type": "object" }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "point2": {
+      "type": "array",
+      "prefixItems": [{ "type": "number" }, { "type": "number" }],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "vec3": {
+      "type": "array",
+      "prefixItems": [{ "type": "number" }, { "type": "number" }, { "type": "number" }],
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "quat": {
+      "type": "array",
+      "prefixItems": [{ "type": "number" }, { "type": "number" }, { "type": "number" }, { "type": "number" }],
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "curve": {
+      "oneOf": [
+        {
+          "type": "object", "required": ["kind", "start", "end"],
+          "properties": { "kind": { "const": "line" }, "start": { "$ref": "#/$defs/point2" }, "end": { "$ref": "#/$defs/point2" } },
+          "additionalProperties": true
+        },
+        {
+          "type": "object", "required": ["kind", "center", "radius", "start_angle_rad", "sweep_rad"],
+          "properties": { "kind": { "const": "circular_arc" }, "center": { "$ref": "#/$defs/point2" }, "radius": { "type": "number", "exclusiveMinimum": 0 }, "start_angle_rad": { "type": "number" }, "sweep_rad": { "type": "number", "not": { "const": 0 } } },
+          "additionalProperties": true
+        },
+        {
+          "type": "object", "required": ["kind", "center", "radius_x", "radius_y", "rotation_deg", "start_angle_rad", "sweep_rad"],
+          "properties": { "kind": { "const": "elliptical_arc" }, "center": { "$ref": "#/$defs/point2" }, "radius_x": { "type": "number", "exclusiveMinimum": 0 }, "radius_y": { "type": "number", "exclusiveMinimum": 0 }, "rotation_deg": { "type": "number" }, "start_angle_rad": { "type": "number" }, "sweep_rad": { "type": "number", "not": { "const": 0 } } },
+          "additionalProperties": true
+        },
+        {
+          "type": "object", "required": ["kind", "control_points"],
+          "properties": { "kind": { "const": "cubic_bezier" }, "control_points": { "type": "array", "items": { "$ref": "#/$defs/point2" }, "minItems": 4, "maxItems": 4 } },
+          "additionalProperties": true
+        },
+        {
+          "type": "object", "required": ["kind", "degree", "knots", "control_points", "weights"],
+          "properties": { "kind": { "const": "bspline" }, "degree": { "type": "integer", "minimum": 1 }, "knots": { "type": "array", "items": { "type": "number" }, "minItems": 1 }, "control_points": { "type": "array", "items": { "$ref": "#/$defs/point2" }, "minItems": 2 }, "weights": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 } } },
+          "additionalProperties": true
+        },
+        {
+          "type": "object", "required": ["kind", "points", "motion_hint"],
+          "properties": { "kind": { "const": "polyline" }, "points": { "type": "array", "items": { "$ref": "#/$defs/point2" }, "minItems": 2 }, "motion_hint": { "type": "string" } },
+          "additionalProperties": true
+        }
+      ]
+    },
+    "tool": {
+      "type": "object",
+      "required": ["tool_id", "name", "type", "color", "process"],
+      "properties": {
+        "tool_id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string" },
+        "type": { "type": "string" },
+        "tip_diameter_mm": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "color": {
+          "type": "object",
+          "required": ["name", "hex"],
+          "properties": { "name": { "type": "string" }, "hex": { "type": "string" } },
+          "additionalProperties": true
+        },
+        "process": {
+          "type": "object",
+          "properties": {
+            "draw_speed_mm_s": { "type": ["number", "null"], "minimum": 0 },
+            "draw_acceleration_mm_s2": { "type": ["number", "null"], "minimum": 0 },
+            "plunge_speed_mm_s": { "type": ["number", "null"], "minimum": 0 },
+            "plunge_acceleration_mm_s2": { "type": ["number", "null"], "minimum": 0 },
+            "retract_speed_mm_s": { "type": ["number", "null"], "minimum": 0 },
+            "retract_acceleration_mm_s2": { "type": ["number", "null"], "minimum": 0 },
+            "contact_z_offset_mm": { "type": ["number", "null"] },
+            "overtravel_mm": { "type": ["number", "null"], "minimum": 0 }
+          },
+          "additionalProperties": true
+        },
+        "metadata_available": { "type": "boolean" }
+      },
+      "additionalProperties": true
+    },
+    "curvePath": {
+      "type": "object",
+      "required": ["schema_version", "units", "frame_id", "closed", "segments"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "units": { "const": "mm" },
+        "frame_id": { "type": "string", "minLength": 1 },
+        "closed": { "type": "boolean" },
+        "color": { "type": "string" },
+        "layer": { "type": "string" },
+        "segments": { "type": "array", "items": { "$ref": "#/$defs/curve" } }
+      },
+      "additionalProperties": true
+    },
+    "stroke": {
+      "type": "object",
+      "required": [
+        "order", "motion_type", "contact_state", "tool_id", "closed",
+        "curve_path", "source_curve_path", "fit_validation"
+      ],
+      "properties": {
+        "order": { "type": "integer", "minimum": 1 },
+        "motion_type": { "const": "contact_path" },
+        "contact_state": { "const": "engaged" },
+        "tool_id": { "type": "string", "minLength": 1 },
+        "color": { "type": "string" },
+        "layer": { "type": "string" },
+        "closed": { "type": "boolean" },
+        "direction_reversed": { "type": "boolean" },
+        "start_rotated": { "type": "boolean" },
+        "travel_before_mm": { "type": ["number", "null"], "minimum": 0 },
+        "curve_path": { "$ref": "#/$defs/curvePath" },
+        "source_curve_path": { "anyOf": [{ "$ref": "#/$defs/curvePath" }, { "type": "null" }] },
+        "fit_validation": {
+          "type": "object",
+          "required": [
+            "selection", "measured_sampled_error_mm", "error_budget_mm",
+            "fallback_to_source_lines", "candidate_trials"
+          ],
+          "properties": {
+            "selection": { "type": "string" },
+            "measured_sampled_error_mm": { "type": ["number", "null"], "minimum": 0 },
+            "error_budget_mm": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+            "fallback_to_source_lines": { "type": "boolean" },
+            "candidate_trials": { "type": "array" }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

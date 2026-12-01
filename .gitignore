@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.python-runtime/
+.engine_eval_deps/
+.design/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Local editor and operating-system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local backups and generated planning/test artifacts
+noise_patch_backup_*/
+archive/backups/
+artifacts/
+Logos/
+assets/
+changes.diff
+UTK.json
+SHA256SUMS.txt
+*_TEST_RESULTS.txt
+TEST_RESULTS.txt
+
+# User-supplied VTracer comparison input and generated files
+University-CenteredLogo-RGB.webp
+University-CenteredLogo-RGB.vtracer.png
+University-CenteredLogo-RGB.vtracer.svg

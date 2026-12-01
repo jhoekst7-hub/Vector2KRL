@@ -1,0 +1,81 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vector2krl"
+version = "0.1.0"
+description = "Desktop artwork-to-KUKA-KRL workflow"
+license = {text = "MIT"}
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["shapely>=2.0"]
+keywords = ["robotics", "KUKA", "vector", "toolpath"]
+
+[project.optional-dependencies]
+vector = ["ezdxf>=1.1", "PyMuPDF>=1.23"]
+raster = ["Pillow>=10.0", "numpy>=1.24", "scipy>=1.10", "scikit-image>=0.21"]
+text = ["fonttools", "pytesseract"]
+all = [
+    "ezdxf>=1.1",
+    "PyMuPDF>=1.23",
+    "Pillow>=10.0",
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "scikit-image>=0.21",
+    "fonttools",
+    "pytesseract",
+]
+
+[project.gui-scripts]
+vector2krl = "Vector_2_Robot:main"
+
+[tool.setuptools]
+py-modules = [
+    "Vector_2_Robot",
+    "accepted_plan",
+    "adaptive_fit",
+    "banner_text",
+    "calibration_engine",
+    "calibration_ui",
+    "centerline_trace",
+    "color_fill",
+    "color_trace",
+    "config",
+    "contour_fit",
+    "curve_model",
+    "curve_quality",
+    "export_engine",
+    "fill_engine",
+    "font_discovery",
+    "font_rebuild",
+    "geometry_engine",
+    "geometry_diagnostics",
+    "help_center",
+    "help_content",
+    "image_trace",
+    "krl_parser",
+    "krl_preview",
+    "krl_simulator",
+    "machine",
+    "machine_ui",
+    "motion_cost",
+    "motion_validation",
+    "overlay_render",
+    "outline_score",
+    "primitive_fitting",
+    "project_file",
+    "reconstruction",
+    "ring_text",
+    "schneider_fit",
+    "scrollable_ui",
+    "shape_noise",
+    "subpixel_edges",
+    "svg_native",
+    "text_geometry",
+    "text_region_ui",
+    "toolpath_engine",
+    "tooltips",
+    "vector_io",
+    "workflow_options",
+]
