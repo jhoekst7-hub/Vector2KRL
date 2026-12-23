@@ -1,5 +1,26 @@
 # Distribution and project contents
 
+## Self-contained Windows installer
+
+`installer/build_windows.py` builds `dist/Vector2KRL-0.1.0-Windows-Setup.exe`
+and a SHA-256 checksum using a dedicated Python 3.13 virtual environment with
+the application requirements installed. It copies the environment's packages,
+including their license metadata, and uses the Windows .NET Framework compiler.
+Review the environment and third-party licenses before distributing the build.
+An existing trusted, self-contained Python 3.13 runtime can be used with
+`--allow-current-runtime`; `--output PATH` chooses a separate installer name.
+
+The installer installs for the current user under
+`%LOCALAPPDATA%\Programs\Vector2KRL` and adds a Start menu shortcut and an
+entry in Windows Installed Apps. Remove an existing installation before running
+setup again. Uninstall preserves application profiles and settings; the small
+uninstaller executable can remain in the otherwise empty installation folder.
+The installer is unsigned. Tesseract and Ghostscript remain separate optional
+installations. PDF/AI support includes PyMuPDF, which is separately licensed
+under AGPL-3.0 or a commercial license; review its terms and those of all other
+bundled dependencies before public distribution. The MIT license applies to
+the app's own code, not automatically to its dependencies.
+
 ## Windows source package
 
 Run `py -3 build_release.py` with Python 3.11 or newer on the development

@@ -31,6 +31,7 @@ all = [
 vector2krl = "Vector_2_Robot:main"
 
 [tool.setuptools]
+packages = ["vector2krl_samples"]
 py-modules = [
     "Vector_2_Robot",
     "accepted_plan",
@@ -79,3 +80,6 @@ py-modules = [
     "vector_io",
     "workflow_options",
 ]
+
+[tool.setuptools.package-data]
+vector2krl_samples = ["tennessee-power-t.svg", "ut-applied-engineering.svg", "motion-lab.svg", "ace.png"]

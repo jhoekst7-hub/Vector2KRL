@@ -1,0 +1,307 @@
+"""Browser adapter for the existing Vector2KRL SVG-to-KRL engine.
+
+The caller supplies SVG text; the only file written is in Python's temporary
+filesystem (Pyodide's in-memory filesystem in the browser). No UI or networking
+is performed here. ``run`` accepts and returns JSON-compatible dictionaries.
+"""
+from __future__ import annotations
+
+import base64
+import math
+import re
+import tempfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from config import Config
+from export_engine import export
+from machine import MachineProfile, ToolDefinition
+from motion_cost import MotionCostProfile
+from reconstruction import primitive_points
+from toolpath_engine import OrderStrategy, ToolpathEngine, ToolpathOptions
+from vector_io import load
+from workflow_options import HIGH_VECTOR, direct_vector_geometry, import_settings
+
+_MAX_SVG_BYTES = 10_000_000
+_LENGTH = re.compile(r"^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*([a-zA-Z%]*)\s*$")
+_LENGTH_TO_MM = {"mm": 1.0, "cm": 10.0, "in": 25.4, "pt": 25.4 / 72,
+                 "pc": 25.4 / 6, "px": 25.4 / 96, "": 25.4 / 96}
+_PHYSICAL_UNITS = {"mm", "cm", "in", "pt", "pc"}
+_ORIGINS = {"Bottom left", "Bottom center", "Bottom right", "Center left",
+            "Center", "Center right", "Top left", "Top center", "Top right"}
+
+
+def _dimension(value):
+    if value is None:
+        return None, "missing"
+    match = _LENGTH.fullmatch(value)
+    if not match:
+        return None, "unrecognized"
+    number, unit = float(match.group(1)), match.group(2).lower()
+    if not math.isfinite(number) or number <= 0 or unit not in _LENGTH_TO_MM:
+        return None, unit or "unitless"
+    return number * _LENGTH_TO_MM[unit], unit or "unitless"
+
+
+def _source(svg):
+    if not isinstance(svg, str) or not svg.strip():
+        raise ValueError("Choose a nonempty SVG file.")
+    if len(svg.encode("utf-8")) > _MAX_SVG_BYTES:
+        raise ValueError("SVG exceeds the 10 MB Lite file limit.")
+    # External entities are not useful to the converter, and DTD expansion
+    # must not consume unbounded memory in a browser worker.
+    if re.search(r"<!\s*(?:DOCTYPE|ENTITY)\b", svg, re.IGNORECASE):
+        raise ValueError("SVG document type and entity declarations are not supported.")
+    try:
+        root = ET.fromstring(svg)
+    except ET.ParseError as exc:
+        raise ValueError(f"Invalid SVG XML: {exc}") from exc
+    if root.tag.split("}")[-1].lower() != "svg":
+        raise ValueError("The uploaded document is not an SVG.")
+    width, height = root.get("width"), root.get("height")
+    width_mm, width_unit = _dimension(width)
+    height_mm, height_unit = _dimension(height)
+    confident = (width_unit in _PHYSICAL_UNITS and height_unit in _PHYSICAL_UNITS
+                 and width_mm is not None and height_mm is not None)
+    units = (width_unit if width_unit == height_unit else
+             f"width: {width_unit}; height: {height_unit}")
+    warnings = []
+    if not confident:
+        warnings.append("SVG physical dimensions are not both explicitly declared in physical units. "
+                        "Pixel or unitless coordinates use the desktop importer's 96 dpi assumption; "
+                        "verify the artwork size before generating robot motion.")
+    if any(u in {"%", "unrecognized"} or (value is not None and dim is None)
+           for u, value, dim in ((width_unit, width, width_mm), (height_unit, height, height_mm))):
+        warnings.append("A declared SVG viewport dimension is unsupported or invalid; "
+                        "the desktop importer may interpret it approximately. Verify the size.")
+    return ({"width_attribute": width, "height_attribute": height,
+             "width_mm": width_mm, "height_mm": height_mm, "units": units,
+             "unit_confident": confident}, warnings)
+
+
+def _number(settings, name, default, minimum, maximum, *, integer=False):
+    value = settings.get(name, default)
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a number.")
+    try:
+        value = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} must be a number.") from exc
+    if not math.isfinite(value) or not minimum <= value <= maximum:
+        raise ValueError(f"{name} must be between {minimum:g} and {maximum:g}.")
+    if integer:
+        if value != int(value):
+            raise ValueError(f"{name} must be a whole number.")
+        return int(value)
+    return value
+
+
+def _optional_dimension(settings, name):
+    if settings.get(name) is None or settings.get(name) == "":
+        return None
+    return _number(settings, name, 0, 0, 10000)
+
+
+def _settings(settings):
+    if not isinstance(settings, dict):
+        raise ValueError("Settings must be an object.")
+    origin = settings.get("origin", "Bottom left")
+    if origin not in _ORIGINS:
+        raise ValueError("Choose a supported artwork origin.")
+    name = settings.get("program_name", "DRAW")
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,23}", name):
+        raise ValueError("Program name must start with a letter and contain at most 24 letters, digits, or underscores.")
+    return {
+        "width_mm": _optional_dimension(settings, "width_mm"),
+        "height_mm": _optional_dimension(settings, "height_mm"),
+        "origin": origin,
+        "offset_x_mm": _number(settings, "offset_x_mm", 0, -10000, 10000),
+        "offset_y_mm": _number(settings, "offset_y_mm", 0, -10000, 10000),
+        "tool_number": _number(settings, "tool_number", 3, 1, 16, integer=True),
+        "base_number": _number(settings, "base_number", 3, 1, 32, integer=True),
+        "draw_z_mm": _number(settings, "draw_z_mm", 0, -5000, 5000),
+        "standoff_z_mm": _number(settings, "standoff_z_mm", 5, -5000, 5000),
+        "clearance_z_mm": _number(settings, "clearance_z_mm", 25, -5000, 5000),
+        "draw_speed_ms": _number(settings, "draw_speed_ms", 0.08, 0.001, 2),
+        "plunge_speed_ms": _number(settings, "plunge_speed_ms", 0.03, 0.001, 2),
+        "retract_speed_ms": _number(settings, "retract_speed_ms", 0.05, 0.001, 2),
+        "travel_speed_pct": _number(settings, "travel_speed_pct", 30, 1, 60, integer=True),
+        "home_a1": _number(settings, "home_a1", 0, -360, 360),
+        "home_a2": _number(settings, "home_a2", -90, -360, 360),
+        "home_a3": _number(settings, "home_a3", 90, -360, 360),
+        "home_a4": _number(settings, "home_a4", 0, -360, 360),
+        "home_a5": _number(settings, "home_a5", 90, -360, 360),
+        "home_a6": _number(settings, "home_a6", 0, -360, 360),
+        "orientation_a": _number(settings, "orientation_a", 0, -180, 180),
+        "orientation_b": _number(settings, "orientation_b", 180, -180, 180),
+        "orientation_c": _number(settings, "orientation_c", 0, -180, 180),
+        "payload_kg": _number(settings, "payload_kg", 0.5, 0, 100),
+        "program_name": name,
+    }
+
+
+def _import(path, settings, scale=1.0):
+    # Use the same SVG and geometry settings as a default desktop job; the
+    # scaling ratio is supplied directly so line-only drawings can be sized.
+    cfg = Config()
+    cfg["import.unit_scale"] = scale
+    cfg["import.origin_anchor"] = settings["origin"]
+    cfg["import.origin_offset_x_mm"] = settings["offset_x_mm"]
+    cfg["import.origin_offset_y_mm"] = settings["offset_y_mm"]
+    options = import_settings(cfg, HIGH_VECTOR)
+    # Config's desktop unit-scale clamp is inappropriate for the calculated
+    # ratio; the requested final dimensions were validated above instead.
+    options.unit_scale = scale
+    options.origin_offset = (settings["offset_x_mm"], settings["offset_y_mm"])
+    return load(path, options)
+
+
+def _scaled_import(path, settings):
+    initial = _import(path, settings)
+    if not initial.contours:
+        raise ValueError("No supported vector geometry found. Convert text to outlines and embedded images to paths.")
+    if any(not math.isfinite(coordinate)
+           for contour in initial.contours for point in contour for coordinate in point):
+        raise ValueError("Artwork contains non-finite coordinates. Correct the SVG and import it again.")
+    width, height = initial.size
+    target_w, target_h = settings["width_mm"], settings["height_mm"]
+    eps = 1e-12
+    if width <= eps and target_w not in (None, 0):
+        raise ValueError("This drawing has zero width. Set its height instead.")
+    if height <= eps and target_h not in (None, 0):
+        raise ValueError("This drawing has zero height. Set its width instead.")
+    if width > eps and target_w is not None:
+        if target_w <= 0:
+            raise ValueError("Artwork width must be positive.")
+        scale = target_w / width
+    elif height > eps and target_h is not None:
+        if target_h <= 0:
+            raise ValueError("Artwork height must be positive.")
+        scale = target_h / height
+    else:
+        scale = 1.0
+    if width <= eps and height <= eps:
+        raise ValueError("The artwork has no measurable width or height.")
+    if target_w is not None and target_h is not None and width > eps and height > eps:
+        if abs(height * scale - target_h) > max(0.02, target_h * 0.002):
+            raise ValueError("Width and height must preserve the SVG artwork's aspect ratio.")
+    if not math.isfinite(scale) or scale <= 0 or scale > 1_000_000:
+        raise ValueError("The requested artwork scale is outside the supported range.")
+    result = initial if abs(scale - 1.0) < 1e-12 else _import(path, settings, scale)
+    if any(not math.isfinite(coordinate)
+           for contour in result.contours for point in contour for coordinate in point):
+        raise ValueError("Artwork contains non-finite coordinates after scaling.")
+    return result
+
+
+def _profile(settings):
+    if not settings["draw_z_mm"] < settings["standoff_z_mm"] < settings["clearance_z_mm"]:
+        raise ValueError("Heights must satisfy draw < standoff < clearance.")
+    profile = MachineProfile(name="Vector2KRL Lite")
+    profile.workspace.draw_z = settings["draw_z_mm"]
+    profile.workspace.standoff_z = settings["standoff_z_mm"]
+    profile.workspace.clearance_z = settings["clearance_z_mm"]
+    # These are validation bounds for the adapter, not a real cell envelope.
+    profile.workspace.z_min, profile.workspace.z_max = -5000, 5000
+    profile.motion_limits.max_axis_velocity_pct = settings["travel_speed_pct"]
+    profile.motion_limits.payload_kg = settings["payload_kg"]
+    for number in range(1, 7):
+        profile.home.values[f"A{number}"] = settings[f"home_a{number}"]
+    profile.controller.program_name = settings["program_name"]
+    # auto emits LIN/CIRC and linearizes freeform residuals; it does not ask
+    # the preview to emulate the controller's freeform SPL interpolation.
+    profile.controller.curve_mode = "auto"
+    profile.tool_library.mode = "simple"
+    tool = ToolDefinition(
+        tool_id="marker", name="MARKER", tool_number=settings["tool_number"],
+        base_number=settings["base_number"], draw_speed_ms=settings["draw_speed_ms"],
+        plunge_speed_ms=settings["plunge_speed_ms"], retract_speed_ms=settings["retract_speed_ms"])
+    tool.offset.a, tool.offset.b, tool.offset.c = (settings["orientation_a"],
+                                                   settings["orientation_b"],
+                                                   settings["orientation_c"])
+    profile.tool_library.add(tool)
+    return profile
+
+
+def _serialize_move(move):
+    return {"kind": move.kind.value, "interp": move.interp.value,
+            "x": move.x, "y": move.y, "z": move.z, "a": move.a, "b": move.b,
+            "c": move.c, "aux_x": move.aux_x, "aux_y": move.aux_y,
+            "aux_z": move.aux_z, "axis": move.axis, "blend": move.blend.value,
+            "comment": move.comment}
+
+
+def _run(request):
+    if not isinstance(request, dict):
+        raise ValueError("Request must be an object.")
+    action = request.get("action")
+    if action not in {"inspect", "generate"}:
+        raise ValueError("Action must be inspect or generate.")
+    svg = request.get("svg")
+    source, warnings = _source(svg)
+    settings = _settings(request.get("settings") or {})
+    with tempfile.TemporaryDirectory(prefix="vector2krl-") as tmp:
+        path = Path(tmp) / "artwork.svg"
+        path.write_text(svg, encoding="utf-8")
+        artwork = _scaled_import(path, settings)
+        warnings.extend(artwork.warnings)
+        response = {"ok": True, "source": source,
+                    "artwork": {"width_mm": artwork.size[0], "height_mm": artwork.size[1],
+                                "bounds_mm": list(artwork.bounds), "contour_count": len(artwork.contours)},
+                    "contours": [list(map(list, c)) for c in artwork.contours],
+                    "warnings": warnings}
+        if action == "inspect":
+            return response
+
+        profile = _profile(settings)
+        geometry, geometry_report = direct_vector_geometry(
+            artwork.contours, output_profile=MotionCostProfile.from_controller(profile.controller))
+        if not geometry:
+            raise ValueError("No drawable geometry remains after cleanup. Review the SVG contours.")
+        plan = ToolpathEngine(ToolpathOptions(
+            order_strategy=OrderStrategy.AS_IMPORTED, allow_reverse=False,
+            rotate_closed_starts=False, group_by_tool=False)).plan(geometry, profile)
+        if not plan.strokes:
+            raise ValueError("No drawable strokes were generated.")
+        result = export(plan, profile)
+        warnings.extend(geometry_report.warnings)
+        warnings.extend(plan.report.warnings)
+        warnings.extend(result.warnings)
+        home = ", ".join(f"A{i}={settings[f'home_a{i}']:g}" for i in range(1, 7))
+        orientation = ", ".join(f"{axis.upper()}={settings[f'orientation_{axis}']:g}"
+                                for axis in "abc")
+        payload_warning = (f"The program sets $LOAD.M to {settings['payload_kg']:g} kg. Verify the payload and other load data for the installed tool."
+                           if settings["payload_kg"] > 0 else
+                           "Payload is zero, so this program does not set $LOAD.M; the controller's existing load remains in effect. Verify all load data.")
+        warnings.extend([
+            f"HOME is {home} degrees. Verify that joint pose and both HOME moves for your robot and cell.",
+            f"Drawing orientation is {orientation} degrees in the selected base. Verify it and the taught tool and base for your setup.",
+            payload_warning,
+            "No robot reach, workspace, joint limits, fixtures, or collision checks are performed. Review the generated KRL and validate it in a matching controller simulator before physical operation.",
+            "Travel is joint-space PTP with blending; the preview connects travel targets and does not predict the robot's actual swept path. Arc drawings are sampled approximations; KRL coordinates are rounded to three decimals.",
+        ])
+        files = []
+        for name, content in result.files.items():
+            ending = profile.controller.line_ending
+            normalized = content.replace("\r\n", "\n").replace("\r", "\n").replace("\n", ending)
+            data = normalized.encode(profile.controller.encoding)
+            files.append({"name": name, "content": normalized,
+                          "encoding": profile.controller.encoding, "line_ending": "CRLF",
+                          "bytes_base64": base64.b64encode(data).decode("ascii")})
+        response.update({"strokes": [{"order": s.order,
+                                      "points": [list(p) for p in primitive_points(s.contour.primitives, 0.01)],
+                                      "closed": s.contour.closed} for s in plan.strokes],
+                         "moves": [_serialize_move(m) for m in result.program.moves],
+                         "report": {"stroke_count": plan.report.stroke_count,
+                                    "draw_length_mm": plan.report.draw_length_mm,
+                                    "travel_length_mm": plan.report.travel_length_mm},
+                         "files": files})
+        return response
+
+
+def run(request):
+    """Run a bridge request without allowing a malformed job to kill the worker."""
+    try:
+        return _run(request)
+    except (ValueError, TypeError, OSError, ArithmeticError, OverflowError) as exc:
+        return {"ok": False, "error": str(exc)}

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#122a37">
+  <meta name="description" content="Prepare SVG artwork for review as a KUKA drawing program. Conversion runs on your computer.">
+  <title>Vector2KRL Lite</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">V<span>2</span></span><div><strong>Vector2KRL</strong><span class="edition">LITE</span><p>Artwork to robot paths</p></div></div>
+    <div class="topbar-right"><span class="local-indicator"><span aria-hidden="true"></span> Runs on your computer</span><a href="https://github.com/jhoekst7-hub/Vector2KRL" target="_blank" rel="noopener noreferrer">Desktop version ↗</a></div>
+  </header>
+
+  <main class="app-shell">
+    <section class="setup" aria-labelledby="setup-title">
+      <div class="section-heading"><div><p class="eyebrow">01 / SETUP</p><h1 id="setup-title">Prepare your drawing</h1></div></div>
+      <p class="intro">Import an SVG, set its placement and robot settings, then generate paths to review.</p>
+
+      <div class="setup-section source-section">
+        <div class="section-title"><span class="step-number">1</span><h2>Artwork</h2></div>
+        <label class="file-picker" for="svg-file"><span class="file-icon" aria-hidden="true">↥</span><span><strong id="file-label">Choose an SVG file</strong><small>Your artwork stays in this browser</small></span><span class="choose">Browse</span></label>
+        <input id="svg-file" class="visually-hidden" type="file" accept=".svg,image/svg+xml">
+        <div class="built-in-artwork"><label for="artwork-sample">Or try built-in artwork</label><div><select id="artwork-sample"><option value="tennessee-power-t.svg">Tennessee Power T</option><option value="ut-applied-engineering.svg">Applied Engineering challenge coin</option><option value="motion-lab.svg">Motion Lab logo</option></select><button type="button" id="load-sample">Load</button></div></div>
+        <div id="source-meta" class="source-meta" hidden>
+          <div><span>File frame</span><strong id="source-frame">—</strong></div>
+          <div><span>SVG units</span><strong id="source-units">—</strong></div>
+          <div><span>Artwork bounds</span><strong id="source-bounds">—</strong></div>
+        </div>
+        <p class="hint">SVG only, up to 10 MB. Convert text to paths. All colors use the same tool.</p>
+      </div>
+
+      <form id="settings-form" novalidate>
+        <fieldset id="settings-fields" disabled>
+          <div class="setup-section">
+            <div class="section-title"><span class="step-number">2</span><h2>Size &amp; placement</h2></div>
+            <p class="field-note">Artwork bounds, in millimeters. Aspect ratio stays locked.</p>
+            <div class="field-grid">
+              <label>Width <span class="unit">mm</span><input id="width-mm" name="width_mm" type="number" min="0" step="any" inputmode="decimal" required></label>
+              <label>Height <span class="unit">mm</span><input id="height-mm" name="height_mm" type="number" min="0" step="any" inputmode="decimal" required></label>
+              <label class="full">Artwork origin<select id="origin" name="origin"><option>Bottom left</option><option>Bottom center</option><option>Bottom right</option><option>Center left</option><option>Center</option><option>Center right</option><option>Top left</option><option>Top center</option><option>Top right</option></select><small>The selected artwork point is placed at the offset below.</small></label>
+              <label>X offset <span class="unit">mm</span><input name="offset_x_mm" type="number" step="any" value="0" required></label>
+              <label>Y offset <span class="unit">mm</span><input name="offset_y_mm" type="number" step="any" value="0" required></label>
+            </div>
+          </div>
+          <div class="setup-section">
+            <div class="section-title"><span class="step-number">3</span><h2>Robot &amp; tool</h2></div>
+            <p class="field-note">Enter the taught tool and base numbers for your cell.</p>
+            <div class="field-grid">
+              <label>Tool number<input name="tool_number" type="number" min="1" max="16" step="1" value="3" required></label>
+              <label>Base number<input name="base_number" type="number" min="1" max="32" step="1" value="3" required></label>
+              <label>Drawing Z <span class="unit">mm</span><input name="draw_z_mm" type="number" step="any" value="0" required></label>
+              <label>Approach Z <span class="unit">mm</span><input name="standoff_z_mm" type="number" step="any" value="5" required></label>
+              <label>Clearance Z <span class="unit">mm</span><input name="clearance_z_mm" type="number" step="any" value="20" required></label>
+              <label>Travel axis speed <span class="unit">%</span><input name="travel_speed_pct" type="number" min="1" max="60" step="1" value="20" required></label>
+              <label>Draw speed <span class="unit">m/s</span><input name="draw_speed_ms" type="number" min="0.001" step="any" value="0.08" required></label>
+              <label>Approach speed <span class="unit">m/s</span><input name="plunge_speed_ms" type="number" min="0.001" step="any" value="0.03" required></label>
+              <label>Retract speed <span class="unit">m/s</span><input name="retract_speed_ms" type="number" min="0.001" step="any" value="0.05" required></label>
+              <label class="full">Program name<input name="program_name" type="text" value="DRAWING" maxlength="24" spellcheck="false" required><small>Use a valid KUKA program name.</small></label>
+            </div>
+            <div class="machine-note"><strong>Check your cell setup</strong><p>HOME, drawing orientation and payload below start with example values. Replace or verify them for your cell. Lift axis speed is capped at 40% and at the selected travel speed.</p></div>
+            <details class="advanced-settings"><summary>HOME, orientation &amp; payload <span>Example values</span></summary>
+              <p class="field-note">Enter the taught, collision-free HOME for your setup. Orientations are KUKA A/B/C angles in degrees.</p>
+              <div class="field-grid">
+                <label>HOME A1 <span class="unit">°</span><input name="home_a1" type="number" min="-360" max="360" step="any" value="0" required></label>
+                <label>HOME A2 <span class="unit">°</span><input name="home_a2" type="number" min="-360" max="360" step="any" value="-90" required></label>
+                <label>HOME A3 <span class="unit">°</span><input name="home_a3" type="number" min="-360" max="360" step="any" value="90" required></label>
+                <label>HOME A4 <span class="unit">°</span><input name="home_a4" type="number" min="-360" max="360" step="any" value="0" required></label>
+                <label>HOME A5 <span class="unit">°</span><input name="home_a5" type="number" min="-360" max="360" step="any" value="90" required></label>
+                <label>HOME A6 <span class="unit">°</span><input name="home_a6" type="number" min="-360" max="360" step="any" value="0" required></label>
+                <label>Drawing A <span class="unit">°</span><input name="orientation_a" type="number" min="-180" max="180" step="any" value="0" required></label>
+                <label>Drawing B <span class="unit">°</span><input name="orientation_b" type="number" min="-180" max="180" step="any" value="180" required></label>
+                <label>Drawing C <span class="unit">°</span><input name="orientation_c" type="number" min="-180" max="180" step="any" value="0" required></label>
+                <label>Payload mass <span class="unit">kg</span><input name="payload_kg" type="number" min="0" max="100" step="any" value="0.5" required><small>0 keeps the controller's current load.</small></label>
+              </div>
+            </details>
+          </div>
+          <div class="action-area"><button id="generate" type="submit" class="button button-primary">Generate paths <span aria-hidden="true">→</span></button><p>Strokes follow the SVG's source order. Change settings and regenerate as needed.</p></div>
+        </fieldset>
+      </form>
+    </section>
+
+    <section class="workspace" aria-labelledby="preview-heading">
+      <div class="workspace-heading"><div><p class="eyebrow">02 / REVIEW</p><h2 id="preview-heading">Path preview</h2><p>Inspect your drawing in base coordinates before downloading.</p></div><div class="status-actions"><span id="preview-status" class="status-tag">No artwork loaded</span><button id="cancel-job" class="cancel-job" type="button" hidden>Cancel</button></div></div>
+      <div class="preview-card">
+        <div class="preview-toolbar"><div class="view-label"><strong>XY PLANE</strong><span>Base coordinates · mm</span></div><div class="view-controls"><button type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button><button type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button><button type="button" id="zoom-fit" title="Fit artwork in view">Fit</button></div></div>
+        <div id="preview-stage" class="preview-stage">
+          <svg id="preview-svg" role="img" aria-label="Drawing and travel path preview in base coordinates" hidden></svg>
+          <div id="bounds-readout" class="bounds-readout" hidden></div>
+          <div id="preview-empty" class="preview-empty"><div class="empty-icon" aria-hidden="true"><span></span></div><strong>Start with your artwork</strong><p>Choose an SVG to see its size and preview here.</p></div>
+        </div>
+        <div class="preview-footer"><div class="legend"><span><i class="swatch draw"></i>Drawing</span><span><i class="swatch travel"></i>Travel</span><span><i class="swatch start"></i>Stroke start</span></div><span id="preview-note" class="preview-note">Travel is an endpoint illustration, not robot simulation.</span></div>
+      </div>
+      <div class="metrics" id="metrics" hidden><div><span>Artwork bounds</span><strong id="metric-size">—</strong></div><div><span>Drawing strokes</span><strong id="metric-strokes">—</strong></div><div><span>Drawing length</span><strong id="metric-draw">—</strong></div><div><span>Travel length</span><strong id="metric-travel">—</strong></div></div>
+
+      <div class="review-section"><div class="review-header"><div><p class="eyebrow">03 / EXPORT</p><h2>Review &amp; download</h2><p>Check the warnings and program before using it.</p></div></div>
+        <div class="safety-banner"><span aria-hidden="true">!</span><p><strong>Simulation required.</strong> Review tool/base data, HOME, orientation, clearances, speeds and the generated program in a matching KUKA simulator before physical operation.</p></div>
+        <section class="warnings" aria-labelledby="warnings-title"><div class="subheading"><h3 id="warnings-title">Checks &amp; warnings</h3><span id="warning-count">Waiting for artwork</span></div><ul id="warning-list"><li>Import an SVG to see file and conversion warnings.</li></ul></section>
+        <div class="code-header"><div><h3>Generated KRL</h3><p id="code-status">Generate paths to review output.</p></div><label id="file-select-label" hidden>File <select id="output-select"></select></label></div>
+        <pre id="code-preview" class="code-preview" tabindex="0" aria-label="Generated KRL preview">Your generated program will appear here.</pre>
+        <div class="download-row"><div id="download-buttons"></div><p id="download-hint">Output files become available after generation.</p></div>
+      </div>
+      <footer>Vector2KRL Lite · Local conversion in your browser · <a href="https://github.com/jhoekst7-hub/Vector2KRL/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT license</a></footer>
+    </section>
+  </main>
+  <div id="live-status" class="visually-hidden" aria-live="polite" role="status"></div>
+</body>
+</html>

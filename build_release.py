@@ -18,6 +18,9 @@ def main():
     files = [f"{name}.py" for name in modules] + [
         "app_launcher.pyw", "launch.bat", "requirements.txt", "pyproject.toml",
         "README.md", "LICENSE", "docs/USER_GUIDE.md", "docs/DISTRIBUTION.md",
+        "vector2krl_samples/__init__.py", "vector2krl_samples/tennessee-power-t.svg",
+        "vector2krl_samples/ut-applied-engineering.svg", "vector2krl_samples/motion-lab.svg",
+        "vector2krl_samples/ace.png",
     ]
     if len(files) != len(set(files)):
         raise ValueError("Duplicate release file")

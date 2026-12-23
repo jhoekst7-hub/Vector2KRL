@@ -33,6 +33,7 @@ import traceback
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import Dict, Iterable, List, Optional, Tuple, cast
+from vector2krl_samples import SAMPLES, sample_path
 
 import vector_io
 from workflow_options import HIGH_VECTOR, LOW_VECTOR, IMAGE, WORKFLOWS, direct_vector_geometry, image_geometry_with_text, import_settings as workflow_import_settings, geometry_options as workflow_geometry_options
@@ -538,6 +539,11 @@ class App(tk.Tk):
 
         m_file = tk.Menu(mb, tearoff=0)
         m_file.add_command(label="Choose artwork...  Ctrl+O", command=self.open_file)
+        sample_menu = tk.Menu(m_file, tearoff=0)
+        for sample_name in SAMPLES:
+            sample_menu.add_command(label=sample_name,
+                                    command=lambda name=sample_name: self.open_sample(name))
+        m_file.add_cascade(label="Built-in artwork", menu=sample_menu)
         m_file.add_command(label="Open project...  Ctrl+Shift+O",command=self.open_project)
         m_file.add_command(label="Save project  Ctrl+Shift+S",command=self.save_project)
         m_file.add_command(label="Save project as...",command=self.save_project_as)
@@ -2165,6 +2171,14 @@ class App(tk.Tk):
             if not self._confirm_project_replacement("changing artwork"):
                 return
             self._stage_source(Path(p))
+
+    def open_sample(self, name: str) -> None:
+        path = sample_path(name)
+        if not path.is_file():
+            messagebox.showerror("Artwork unavailable", f"Built-in artwork could not be found: {name}")
+            return
+        if self._confirm_project_replacement("changing artwork"):
+            self._stage_source(path)
 
     def _stage_source(self,path: Path) -> None:
         from image_trace import RASTER_EXTENSIONS

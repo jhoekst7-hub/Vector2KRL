@@ -16,8 +16,17 @@ The same offline guide is available in [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 It covers the artwork workflow, tracing, OCR, tool setup, export, playback,
 calibration, keyboard shortcuts, and troubleshooting.
 
+## Windows installer
+
+Run `Vector2KRL-0.1.0-Windows-Setup.exe` to install for the current user, then
+open Vector2KRL from the Start menu. Python and the Python packages are bundled.
+Tesseract is needed separately for OCR and Ghostscript for EPS. The installer
+is unsigned; Windows may display a publisher warning. See
+[distribution notes](docs/DISTRIBUTION.md) for licensing and build details.
+
 ## What it does
 
+- Provides built-in Tennessee Power T, Applied Engineering, Motion Lab, and ACE artwork under **File > Built-in artwork**.
 - Imports SVG directly; DXF, PDF, EPS, AI, and raster formats are available
   when their optional dependencies are installed.
 - Traces monochrome raster boundaries or estimates flat-color regions from
