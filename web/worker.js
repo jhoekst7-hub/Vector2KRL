@@ -10,35 +10,56 @@ async function checkedFetch(path) {
 }
 
 async function initialize() {
-  self.postMessage({type: "progress", message: "Loading the local conversion engine (about 14 MB on first use)…"});
+  self.postMessage({type: "engine-progress", message: "Preparing the local conversion engine…"});
   try {
     importScripts(`${PYODIDE_URL}pyodide.js`);
-    const [py, manifestResponse, bridgeResponse] = await Promise.all([
-      loadPyodide({indexURL: PYODIDE_URL}), checkedFetch("engine/manifest.json"), checkedFetch("bridge.py")
+    const [py, bundleResponse] = await Promise.all([
+      loadPyodide({indexURL: PYODIDE_URL}), checkedFetch("engine/bundle.json?v=2")
     ]);
-    const manifest = await manifestResponse.json();
-    const names = Array.isArray(manifest) ? manifest : manifest.files;
-    if (!Array.isArray(names) || names.some(name => !/^[A-Za-z_][A-Za-z0-9_]*\.py$/.test(name))) {
-      throw new Error("The engine manifest is invalid.");
+    const bundle = await bundleResponse.json();
+    const entries = Object.entries(bundle.modules || {});
+    if (typeof bundle.bridge !== "string" || !entries.length || entries.some(([name, text]) =>
+      !/^[A-Za-z_][A-Za-z0-9_]*\.py$/.test(name) || typeof text !== "string")) {
+      throw new Error("The engine bundle is invalid.");
     }
     py.FS.mkdirTree("/app/engine");
-    await Promise.all(names.map(async name => {
-      const text = await (await checkedFetch(`engine/${name}`)).text();
+    for (const [name, text] of entries) {
       py.FS.writeFile(`/app/engine/${name}`, text, {encoding: "utf8"});
-    }));
-    py.FS.writeFile("/app/bridge.py", await bridgeResponse.text(), {encoding: "utf8"});
+    }
+    py.FS.writeFile("/app/bridge.py", bundle.bridge, {encoding: "utf8"});
+    let accelerated = false;
+    try {
+      self.postMessage({type: "engine-progress", message: "Loading the faster geometry engine…"});
+      await py.loadPackage(["numpy", "shapely"]);
+      await py.runPythonAsync("import numpy, shapely");
+      accelerated = true;
+    } catch (_) {
+      // The same geometry checks remain available in the standard library.
+    }
     await py.runPythonAsync("import sys\nsys.path[:0] = ['/app', '/app/engine']\nimport bridge");
-    return py;
+    return {py, accelerated};
   } catch (error) {
-    runtimePromise = null;
     throw new Error(`The conversion engine could not start. Check your internet connection and reload the page. ${error.message}`);
   }
 }
 
+function getRuntime() {
+  if (!runtimePromise) {
+    runtimePromise = initialize().then(runtime => {
+      self.postMessage({type: "engine-ready", accelerated: runtime.accelerated});
+      return runtime;
+    }).catch(error => {
+      runtimePromise = null;
+      self.postMessage({type: "engine-unavailable"});
+      throw error;
+    });
+  }
+  return runtimePromise;
+}
+
 async function processRequest(message) {
   try {
-    if (!runtimePromise) runtimePromise = initialize();
-    const py = await runtimePromise;
+    const {py} = await getRuntime();
     self.postMessage({type: "progress", id: message.id, message: message.request.action === "inspect" ? "Inspecting SVG locally…" : "Generating paths and KRL locally…"});
     py.globals.set("_web_request", JSON.stringify(message.request));
     try {
@@ -52,5 +73,9 @@ async function processRequest(message) {
   }
 }
 self.onmessage = event => {
+  if (event.data.type === "warmup") {
+    getRuntime().catch(() => {});
+    return;
+  }
   queue = queue.then(() => processRequest(event.data), () => processRequest(event.data));
 };

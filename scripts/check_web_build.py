@@ -33,6 +33,14 @@ class PagesHandler(http.server.SimpleHTTPRequestHandler):
 
 def main() -> None:
     names = json.loads((SITE / "engine" / "manifest.json").read_text(encoding="utf-8"))
+    bundle = json.loads((SITE / "engine" / "bundle.json").read_text(encoding="utf-8"))
+    if bundle["bridge"] != (SITE / "bridge.py").read_bytes().decode("utf-8"):
+        raise AssertionError("Bundled bridge does not match the packaged bridge")
+    if set(bundle["modules"]) != set(names):
+        raise AssertionError("Bundled engine module list differs from the manifest")
+    for name in names:
+        if bundle["modules"][name] != (SITE / "engine" / name).read_bytes().decode("utf-8"):
+            raise AssertionError(f"Bundled engine module differs from {name}")
     handler = functools.partial(PagesHandler, directory=str(SITE))
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -40,7 +48,7 @@ def main() -> None:
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         base = f"http://127.0.0.1:{server.server_port}/Vector2KRL/"
-        paths = ["index.html", "app.js", "styles.css", "worker.js", "bridge.py", "engine/manifest.json"]
+        paths = ["index.html", "app.js", "styles.css", "worker.js", "bridge.py", "engine/manifest.json", "engine/bundle.json"]
         paths.extend(f"samples/{name}" for name in
                      ("tennessee-power-t.svg", "ut-applied-engineering.svg", "motion-lab.svg"))
         paths.extend(f"engine/{name}" for name in names)
@@ -48,6 +56,10 @@ def main() -> None:
             with opener.open(base + path, timeout=10) as response:
                 if response.read() != (SITE / path).read_bytes():
                     raise AssertionError(f"Unexpected response for {path}")
+        for path in ("app.js", "styles.css", "worker.js", "engine/bundle.json"):
+            with opener.open(base + path + "?v=2", timeout=10) as response:
+                if response.read() != (SITE / path).read_bytes():
+                    raise AssertionError(f"Unexpected versioned response for {path}")
         print(f"HTTP subpath: {len(paths)} assets served correctly")
     finally:
         server.shutdown()

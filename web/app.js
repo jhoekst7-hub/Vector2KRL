@@ -9,9 +9,10 @@ const NS = "http://www.w3.org/2000/svg";
 const state = {file: null, text: "", source: null, inspection: null, result: null, id: 0, selection: 0, view: null, fit: null, inFlight: false};
 
 function startWorker() {
-  worker = new Worker(new URL("worker.js", document.baseURI));
+  worker = new Worker(new URL("worker.js?v=2", document.baseURI));
   worker.onmessage = handleWorkerMessage;
   worker.onerror = handleWorkerError;
+  worker.postMessage({type: "warmup"});
 }
 function stopWork() {
   if (!state.inFlight) return;
@@ -53,13 +54,14 @@ function clearOutput() {
 }
 function invalidate() {
   if (!state.inspection) return;
+  const hadResult = Boolean(state.result);
   stopWork();
   state.id++;
   clearOutput();
   $("metrics").hidden = true;
   setWarnings(state.inspection.warnings || []);
   setStatus("Settings changed · regenerate", "changed");
-  showPreview(state.inspection, false);
+  if (hadResult) showPreview(state.inspection, false);
 }
 function post(action, settings = {}) {
   const id = ++state.id;
@@ -164,6 +166,18 @@ form.addEventListener("submit", event => {
 
 function handleWorkerMessage(event) {
   const message = event.data;
+  if (message.type === "engine-progress") {
+    $("engine-status").textContent = message.message;
+    return;
+  }
+  if (message.type === "engine-ready") {
+    $("engine-status").textContent = message.accelerated ? "Fast local engine ready." : "Local engine ready; faster geometry tools could not be loaded.";
+    return;
+  }
+  if (message.type === "engine-unavailable") {
+    $("engine-status").textContent = "Engine unavailable. It will retry when you choose artwork.";
+    return;
+  }
   if (message.type === "progress") {
     if (!message.id || message.id === state.id) announce(message.message);
     return;

@@ -54,6 +54,13 @@ def build(output: Path) -> None:
         compile(contents["engine/" + name], str(source), "exec")
     for name in SAMPLES:
         contents["samples/" + name] = (ROOT / "vector2krl_samples" / name).read_bytes()
+    # One request replaces the separate bridge, manifest, and module requests
+    # in the browser. Individual files remain in the build for local checks.
+    bundle = {
+        "bridge": contents["bridge.py"].decode("utf-8"),
+        "modules": {name: contents["engine/" + name].decode("utf-8") for name in names},
+    }
+    contents["engine/bundle.json"] = json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
     engine = output / "engine"
     previous = []
@@ -70,7 +77,7 @@ def build(output: Path) -> None:
             if not valid_names(previous):
                 raise ValueError("Existing engine manifest is invalid; refusing to alter output.")
         if engine.exists():
-            allowed_engine = set(names) | set(previous) | {"manifest.json"}
+            allowed_engine = set(names) | set(previous) | {"manifest.json", "bundle.json"}
             unknown = [p.name for p in engine.iterdir()
                        if p.name not in allowed_engine or p.is_symlink() or not p.is_file()]
             if unknown:

@@ -23,20 +23,20 @@ the project site. The build also accepts its default output, `dist/web`.
 It only replaces directories it created itself. The explicit source module
 list is `scripts/web_engine_manifest.json`; update it when the browser bridge
 or the desktop engine gains a local import. The build copies it to
-`engine/manifest.json`, copies those modules to `engine/`, and copies the
-browser bridge to `bridge.py`. It does not change the desktop application.
+`engine/manifest.json`, copies those modules to `engine/`, and bundles the
+modules and bridge into `engine/bundle.json` for faster browser startup.
+The browser loads NumPy and Shapely to accelerate geometry checks, and falls
+back to the standard-library implementation if those packages cannot load.
 
 ## GitHub Pages
 
-After the owner approves making the site public:
-
-1. Commit and push the reviewed changes to `main`.
-2. In repository **Settings > Pages**, select **GitHub Actions** as the source.
-3. Under **Actions**, run **Build and deploy Lite to GitHub Pages** on `main`.
-4. Check the build and deploy jobs, then open
+1. In repository **Settings > Pages**, select **GitHub Actions** as the source.
+2. Commit and push the reviewed changes to `main`. The workflow builds and
+   publishes the site after its checks pass. It can also be run manually under
+   **Actions > Build and deploy Lite to GitHub Pages**.
+3. Check the build and deploy jobs, then open
    `https://jhoekst7-hub.github.io/Vector2KRL/` and repeat the smoke test.
 
-The workflow is manually triggered so a normal push cannot publish the site.
 The `github-pages` environment may require repository administrator setup or
 approval. GitHub Pages is publicly accessible after deployment. The built
 artifact contains the Lite assets and listed engine modules, not the desktop

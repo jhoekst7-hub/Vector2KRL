@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#122a37">
   <meta name="description" content="Prepare SVG artwork for review as a KUKA drawing program. Conversion runs on your computer.">
   <title>Vector2KRL Lite</title>
-  <link rel="stylesheet" href="styles.css">
-  <script src="app.js" defer></script>
+  <link rel="stylesheet" href="styles.css?v=2">
+  <script src="app.js?v=2" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -31,6 +31,7 @@
           <div><span>Artwork bounds</span><strong id="source-bounds">—</strong></div>
         </div>
         <p class="hint">SVG only, up to 10 MB. Convert text to paths. All colors use the same tool.</p>
+        <p id="engine-status" class="hint" role="status">Preparing the local conversion engine…</p>
       </div>
 
       <form id="settings-form" novalidate>

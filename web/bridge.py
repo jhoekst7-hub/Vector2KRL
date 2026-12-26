@@ -29,6 +29,7 @@ _LENGTH_TO_MM = {"mm": 1.0, "cm": 10.0, "in": 25.4, "pt": 25.4 / 72,
 _PHYSICAL_UNITS = {"mm", "cm", "in", "pt", "pc"}
 _ORIGINS = {"Bottom left", "Bottom center", "Bottom right", "Center left",
             "Center", "Center right", "Top left", "Top center", "Top right"}
+_geometry_cache = None
 
 
 def _dimension(value):
@@ -231,6 +232,17 @@ def _serialize_move(move):
             "comment": move.comment}
 
 
+def _fit_geometry(svg, settings, artwork, output_profile):
+    """Reuse the last fitted drawing when only robot settings have changed."""
+    global _geometry_cache
+    key = (svg, settings["width_mm"], settings["height_mm"], settings["origin"],
+           settings["offset_x_mm"], settings["offset_y_mm"], output_profile)
+    if _geometry_cache is None or _geometry_cache[0] != key:
+        geometry, report = direct_vector_geometry(artwork.contours, output_profile=output_profile)
+        _geometry_cache = (key, geometry, report)
+    return _geometry_cache[1], _geometry_cache[2]
+
+
 def _run(request):
     if not isinstance(request, dict):
         raise ValueError("Request must be an object.")
@@ -254,8 +266,8 @@ def _run(request):
             return response
 
         profile = _profile(settings)
-        geometry, geometry_report = direct_vector_geometry(
-            artwork.contours, output_profile=MotionCostProfile.from_controller(profile.controller))
+        geometry, geometry_report = _fit_geometry(
+            svg, settings, artwork, MotionCostProfile.from_controller(profile.controller))
         if not geometry:
             raise ValueError("No drawable geometry remains after cleanup. Review the SVG contours.")
         plan = ToolpathEngine(ToolpathOptions(

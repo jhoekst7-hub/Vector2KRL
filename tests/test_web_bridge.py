@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "web"))
@@ -67,6 +68,23 @@ SETTINGS = {"width_mm": 120, "height_mm": 60, "origin": "Center",
 
 
 class BridgeParityTests(unittest.TestCase):
+    def test_reuses_fitted_geometry_only_for_matching_artwork_placement(self):
+        bridge._geometry_cache = None
+        self.addCleanup(setattr, bridge, "_geometry_cache", None)
+        with patch.object(bridge, "direct_vector_geometry", wraps=direct_vector_geometry) as fit:
+            first = bridge.run({"action": "generate", "svg": RECT_AND_LINE, "settings": SETTINGS})
+            changed_machine = dict(SETTINGS, tool_number=8, draw_speed_ms=0.04)
+            second = bridge.run({"action": "generate", "svg": RECT_AND_LINE, "settings": changed_machine})
+            self.assertTrue(first["ok"] and second["ok"])
+            self.assertEqual(fit.call_count, 1)
+            self.assertIn("BAS(#TOOL, 8)", second["files"][0]["content"])
+            self.assertIn("V_DRAW    = 0.0400", second["files"][0]["content"])
+            resized = dict(SETTINGS, width_mm=180, height_mm=90)
+            third = bridge.run({"action": "generate", "svg": RECT_AND_LINE, "settings": resized})
+            self.assertTrue(third["ok"])
+            self.assertEqual(fit.call_count, 2)
+            self.assertAlmostEqual(third["artwork"]["width_mm"], 180)
+
     def test_bundled_vector_artwork_generates_krl(self):
         for name in ("tennessee-power-t.svg", "ut-applied-engineering.svg", "motion-lab.svg"):
             with self.subTest(artwork=name):
