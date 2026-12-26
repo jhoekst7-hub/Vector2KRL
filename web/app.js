@@ -83,7 +83,7 @@ async function loadArtwork(name, readText) {
   $("source-meta").hidden = true;
   $("metrics").hidden = true;
   $("file-label").textContent = name;
-  $("preview-svg").hidden = true;
+  svg.setAttribute("hidden", "");
   $("bounds-readout").hidden = true;
   $("preview-empty").hidden = false;
   $("preview-empty").querySelector("strong").textContent = "Inspecting your artwork";
@@ -251,13 +251,13 @@ function showPreview(result, generated) {
   const pts = paths.flat().filter(validPoint);
   svg.replaceChildren();
   if (!pts.length) {
-    svg.hidden = true; $("preview-empty").hidden = false;
+    svg.setAttribute("hidden", ""); $("preview-empty").hidden = false;
     $("bounds-readout").hidden = true;
     $("preview-empty").querySelector("strong").textContent = "No preview available";
     $("preview-empty").querySelector("p").textContent = "Review the messages below, then choose or adjust your artwork.";
     return;
   }
-  svg.hidden = false; $("preview-empty").hidden = true;
+  svg.removeAttribute("hidden"); $("preview-empty").hidden = true;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const [x, y] of pts) { x0 = Math.min(x0, Number(x)); x1 = Math.max(x1, Number(x)); y0 = Math.min(y0, Number(y)); y1 = Math.max(y1, Number(y)); }
   $("bounds-readout").hidden = false;

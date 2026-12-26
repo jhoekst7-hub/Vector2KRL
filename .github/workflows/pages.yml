@@ -22,8 +22,8 @@ jobs:
           python-version: '3.12'
       - name: Test desktop and browser bridge parity
         run: python -S -m unittest discover -s tests -p test_web_bridge.py
-      - name: Test browser worker startup and fallback
-        run: node --test tests/test_web_worker.cjs
+      - name: Test browser worker and preview
+        run: node --test tests/test_web_worker.cjs tests/test_web_preview.cjs
       - name: Build static site
         run: python scripts/build_web.py
       - name: Check packaged engine and project subpath

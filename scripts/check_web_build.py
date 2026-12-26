@@ -56,8 +56,8 @@ def main() -> None:
             with opener.open(base + path, timeout=10) as response:
                 if response.read() != (SITE / path).read_bytes():
                     raise AssertionError(f"Unexpected response for {path}")
-        for path in ("app.js", "styles.css", "worker.js", "engine/bundle.json"):
-            with opener.open(base + path + "?v=2", timeout=10) as response:
+        for path, version in (("app.js", 3), ("styles.css", 2), ("worker.js", 2), ("engine/bundle.json", 2)):
+            with opener.open(base + path + f"?v={version}", timeout=10) as response:
                 if response.read() != (SITE / path).read_bytes():
                     raise AssertionError(f"Unexpected versioned response for {path}")
         print(f"HTTP subpath: {len(paths)} assets served correctly")
