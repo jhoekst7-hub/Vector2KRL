@@ -36,6 +36,8 @@ def main() -> None:
     bundle = json.loads((SITE / "engine" / "bundle.json").read_text(encoding="utf-8"))
     if bundle["bridge"] != (SITE / "bridge.py").read_bytes().decode("utf-8"):
         raise AssertionError("Bundled bridge does not match the packaged bridge")
+    if bundle["motion_preset"] != json.loads((SITE / "lite-settings.json").read_text(encoding="utf-8")):
+        raise AssertionError("Bundled motion preset does not match the packaged preset")
     if set(bundle["modules"]) != set(names):
         raise AssertionError("Bundled engine module list differs from the manifest")
     for name in names:
@@ -48,7 +50,7 @@ def main() -> None:
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         base = f"http://127.0.0.1:{server.server_port}/Vector2KRL/"
-        paths = ["index.html", "app.js", "styles.css", "worker.js", "bridge.py", "engine/manifest.json", "engine/bundle.json"]
+        paths = ["index.html", "app.js", "styles.css", "worker.js", "bridge.py", "lite-settings.json", "engine/manifest.json", "engine/bundle.json"]
         paths.extend(f"samples/{name}" for name in
                      ("tennessee-power-t.svg", "ut-applied-engineering.svg", "motion-lab.svg"))
         paths.extend(f"engine/{name}" for name in names)
@@ -56,7 +58,7 @@ def main() -> None:
             with opener.open(base + path, timeout=10) as response:
                 if response.read() != (SITE / path).read_bytes():
                     raise AssertionError(f"Unexpected response for {path}")
-        for path, version in (("app.js", 3), ("styles.css", 2), ("worker.js", 2), ("engine/bundle.json", 2)):
+        for path, version in (("app.js", 4), ("styles.css", 3), ("worker.js", 3), ("engine/bundle.json", 3)):
             with opener.open(base + path + f"?v={version}", timeout=10) as response:
                 if response.read() != (SITE / path).read_bytes():
                     raise AssertionError(f"Unexpected versioned response for {path}")

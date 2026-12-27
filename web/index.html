@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#122a37">
   <meta name="description" content="Prepare SVG artwork for review as a KUKA drawing program. Conversion runs on your computer.">
   <title>Vector2KRL Lite</title>
-  <link rel="stylesheet" href="styles.css?v=2">
-  <script src="app.js?v=3" defer></script>
+  <link rel="stylesheet" href="styles.css?v=3">
+  <script src="app.js?v=4" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -56,13 +56,10 @@
               <label>Drawing Z <span class="unit">mm</span><input name="draw_z_mm" type="number" step="any" value="0" required></label>
               <label>Approach Z <span class="unit">mm</span><input name="standoff_z_mm" type="number" step="any" value="5" required></label>
               <label>Clearance Z <span class="unit">mm</span><input name="clearance_z_mm" type="number" step="any" value="20" required></label>
-              <label>Travel axis speed <span class="unit">%</span><input name="travel_speed_pct" type="number" min="1" max="60" step="1" value="20" required></label>
-              <label>Draw speed <span class="unit">m/s</span><input name="draw_speed_ms" type="number" min="0.001" step="any" value="0.08" required></label>
-              <label>Approach speed <span class="unit">m/s</span><input name="plunge_speed_ms" type="number" min="0.001" step="any" value="0.03" required></label>
-              <label>Retract speed <span class="unit">m/s</span><input name="retract_speed_ms" type="number" min="0.001" step="any" value="0.05" required></label>
               <label class="full">Program name<input name="program_name" type="text" value="DRAWING" maxlength="24" spellcheck="false" required><small>Use a valid KUKA program name.</small></label>
             </div>
-            <div class="machine-note"><strong>Check your cell setup</strong><p>HOME, drawing orientation and payload below start with example values. Replace or verify them for your cell. Lift axis speed is capped at 40% and at the selected travel speed.</p></div>
+            <div class="preset-motion"><strong>Preset robot motion</strong><p id="motion-summary">Loading preset speeds.</p></div>
+            <div class="machine-note"><strong>Check your cell setup</strong><p>HOME, drawing orientation and payload below start with example values. Replace or verify them for your cell.</p></div>
             <details class="advanced-settings"><summary>HOME, orientation &amp; payload <span>Example values</span></summary>
               <p class="field-note">Enter the taught, collision-free HOME for your setup. Orientations are KUKA A/B/C angles in degrees.</p>
               <div class="field-grid">

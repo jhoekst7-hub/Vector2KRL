@@ -7,6 +7,7 @@ is performed here. ``run`` accepts and returns JSON-compatible dictionaries.
 from __future__ import annotations
 
 import base64
+import json
 import math
 import re
 import tempfile
@@ -29,6 +30,7 @@ _LENGTH_TO_MM = {"mm": 1.0, "cm": 10.0, "in": 25.4, "pt": 25.4 / 72,
 _PHYSICAL_UNITS = {"mm", "cm", "in", "pt", "pc"}
 _ORIGINS = {"Bottom left", "Bottom center", "Bottom right", "Center left",
             "Center", "Center right", "Top left", "Top center", "Top right"}
+MOTION_PRESET = json.loads(Path(__file__).with_name("lite-settings.json").read_text(encoding="utf-8"))
 _geometry_cache = None
 
 
@@ -103,6 +105,36 @@ def _optional_dimension(settings, name):
     return _number(settings, name, 0, 0, 10000)
 
 
+def _motion_settings():
+    """Validate the publisher-controlled motion settings used by every Lite job."""
+    if not isinstance(MOTION_PRESET, dict):
+        raise ValueError("The preset motion settings must be an object.")
+    rules = {
+        "travel_speed_pct": (1, 60, True),
+        "axis_acceleration_pct": (1, 100, True),
+        "draw_speed_ms": (0.001, 2, False),
+        "plunge_speed_ms": (0.001, 2, False),
+        "retract_speed_ms": (0.001, 2, False),
+        "draw_accel_ms2": (0.01, 10, False),
+        "plunge_accel_ms2": (0.01, 10, False),
+        "retract_accel_ms2": (0.01, 10, False),
+        "max_cp_velocity_ms": (0.001, 2, False),
+        "max_cp_accel_ms2": (0.01, 10, False),
+        "apo_cdis_mm": (0, 20, False),
+        "apo_cvel_pct": (1, 100, True),
+        "apo_cptp_pct": (1, 100, True),
+        "advance_run": (0, 5, True),
+    }
+    motion = {name: _number(MOTION_PRESET, name, None, low, high, integer=integer)
+              for name, (low, high, integer) in rules.items()}
+    if any(motion[name] > motion["max_cp_velocity_ms"]
+           for name in ("draw_speed_ms", "plunge_speed_ms", "retract_speed_ms")):
+        raise ValueError("A preset speed exceeds the preset maximum Cartesian speed.")
+    if motion["draw_accel_ms2"] > motion["max_cp_accel_ms2"]:
+        raise ValueError("Preset drawing acceleration exceeds the preset maximum Cartesian acceleration.")
+    return motion
+
+
 def _settings(settings):
     if not isinstance(settings, dict):
         raise ValueError("Settings must be an object.")
@@ -112,6 +144,9 @@ def _settings(settings):
     name = settings.get("program_name", "DRAW")
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,23}", name):
         raise ValueError("Program name must start with a letter and contain at most 24 letters, digits, or underscores.")
+    motion = _motion_settings()
+    if any(key in settings for key in motion):
+        raise ValueError("Motion settings are fixed by the website and cannot be changed for a job.")
     return {
         "width_mm": _optional_dimension(settings, "width_mm"),
         "height_mm": _optional_dimension(settings, "height_mm"),
@@ -123,10 +158,7 @@ def _settings(settings):
         "draw_z_mm": _number(settings, "draw_z_mm", 0, -5000, 5000),
         "standoff_z_mm": _number(settings, "standoff_z_mm", 5, -5000, 5000),
         "clearance_z_mm": _number(settings, "clearance_z_mm", 25, -5000, 5000),
-        "draw_speed_ms": _number(settings, "draw_speed_ms", 0.08, 0.001, 2),
-        "plunge_speed_ms": _number(settings, "plunge_speed_ms", 0.03, 0.001, 2),
-        "retract_speed_ms": _number(settings, "retract_speed_ms", 0.05, 0.001, 2),
-        "travel_speed_pct": _number(settings, "travel_speed_pct", 30, 1, 60, integer=True),
+        **motion,
         "home_a1": _number(settings, "home_a1", 0, -360, 360),
         "home_a2": _number(settings, "home_a2", -90, -360, 360),
         "home_a3": _number(settings, "home_a3", 90, -360, 360),
@@ -205,6 +237,10 @@ def _profile(settings):
     # These are validation bounds for the adapter, not a real cell envelope.
     profile.workspace.z_min, profile.workspace.z_max = -5000, 5000
     profile.motion_limits.max_axis_velocity_pct = settings["travel_speed_pct"]
+    profile.motion_limits.max_axis_accel_pct = settings["axis_acceleration_pct"]
+    for name in ("max_cp_velocity_ms", "max_cp_accel_ms2", "apo_cdis_mm",
+                 "apo_cvel_pct", "apo_cptp_pct", "advance_run"):
+        setattr(profile.motion_limits, name, settings[name])
     profile.motion_limits.payload_kg = settings["payload_kg"]
     for number in range(1, 7):
         profile.home.values[f"A{number}"] = settings[f"home_a{number}"]
@@ -216,7 +252,9 @@ def _profile(settings):
     tool = ToolDefinition(
         tool_id="marker", name="MARKER", tool_number=settings["tool_number"],
         base_number=settings["base_number"], draw_speed_ms=settings["draw_speed_ms"],
-        plunge_speed_ms=settings["plunge_speed_ms"], retract_speed_ms=settings["retract_speed_ms"])
+        plunge_speed_ms=settings["plunge_speed_ms"], retract_speed_ms=settings["retract_speed_ms"],
+        draw_accel_ms2=settings["draw_accel_ms2"], plunge_accel_ms2=settings["plunge_accel_ms2"],
+        retract_accel_ms2=settings["retract_accel_ms2"])
     tool.offset.a, tool.offset.b, tool.offset.c = (settings["orientation_a"],
                                                    settings["orientation_b"],
                                                    settings["orientation_c"])

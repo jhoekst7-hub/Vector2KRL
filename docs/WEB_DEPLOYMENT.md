@@ -28,6 +28,27 @@ modules and bridge into `engine/bundle.json` for faster browser startup.
 The browser loads NumPy and Shapely to accelerate geometry checks, and falls
 back to the standard-library implementation if those packages cannot load.
 
+## Publisher-controlled robot motion
+
+The Lite site uses the values in `web/lite-settings.json` for every generated
+job. The page displays the preset speeds, but visitors cannot edit them in the
+form. They can still enter their cell-specific tool and base, heights, HOME,
+orientation, and payload. The initial motion settings match the saved desktop
+profile selected when this site was configured.
+
+To change the preset, edit `web/lite-settings.json` in the repository and push
+the reviewed change to `main`; GitHub Actions validates and deploys it. The
+important fields are `travel_speed_pct` (axis travel speed limit),
+`axis_acceleration_pct`, and `draw_speed_ms`, `plunge_speed_ms`, and
+`retract_speed_ms` (Cartesian speeds in m/s). The remaining fields control the
+Cartesian acceleration and motion limits, blending, and advance run. Lift
+speed is the lower of 40% and the travel speed limit. Review the generated KRL
+after changes and test it in the correct KUKA simulator.
+
+The application runs on the visitor's computer. These settings lock the normal
+website workflow; they cannot prevent someone from modifying a local copy or
+the generated KRL.
+
 ## GitHub Pages
 
 1. In repository **Settings > Pages**, select **GitHub Actions** as the source.

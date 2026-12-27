@@ -9,7 +9,7 @@ const NS = "http://www.w3.org/2000/svg";
 const state = {file: null, text: "", source: null, inspection: null, result: null, id: 0, selection: 0, view: null, fit: null, inFlight: false};
 
 function startWorker() {
-  worker = new Worker(new URL("worker.js?v=2", document.baseURI));
+  worker = new Worker(new URL("worker.js?v=3", document.baseURI));
   worker.onmessage = handleWorkerMessage;
   worker.onerror = handleWorkerError;
   worker.postMessage({type: "warmup"});
@@ -30,6 +30,15 @@ function setStatus(message, kind = "") {
 }
 function number(value, places = 2) {
   return Number.isFinite(Number(value)) ? Number(value).toLocaleString(undefined, {maximumFractionDigits: places}) : "—";
+}
+function showMotionPreset(motion) {
+  if (!motion) return;
+  const value = n => number(n, 6);
+  $("motion-summary").textContent =
+    "Travel " + value(motion.travel_speed_pct) + "%; lift " + value(Math.min(40, motion.travel_speed_pct)) +
+    "%; draw " + value(motion.draw_speed_ms) + " m/s; approach " + value(motion.plunge_speed_ms) +
+    " m/s; retract " + value(motion.retract_speed_ms) + " m/s; axis acceleration " +
+    value(motion.axis_acceleration_pct) + "%. Speeds are preset.";
 }
 function sizeText(width, height) { return `${number(width)} × ${number(height)} mm`; }
 function setWarnings(warnings, pending = false) {
@@ -172,10 +181,12 @@ function handleWorkerMessage(event) {
   }
   if (message.type === "engine-ready") {
     $("engine-status").textContent = message.accelerated ? "Fast local engine ready." : "Local engine ready; faster geometry tools could not be loaded.";
+    showMotionPreset(message.motionPreset);
     return;
   }
   if (message.type === "engine-unavailable") {
     $("engine-status").textContent = "Engine unavailable. It will retry when you choose artwork.";
+    $("motion-summary").textContent = "The engine must load to display the preset speeds.";
     return;
   }
   if (message.type === "progress") {

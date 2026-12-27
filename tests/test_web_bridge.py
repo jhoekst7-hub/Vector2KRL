@@ -1,5 +1,6 @@
 """Parity and validation checks for the browser's shared-engine adapter."""
 import base64
+import json
 import re
 import sys
 import tempfile
@@ -18,6 +19,8 @@ from reconstruction import primitive_points
 from toolpath_engine import OrderStrategy, ToolpathEngine, ToolpathOptions
 from vector_io import ImportSettings, load
 from workflow_options import direct_vector_geometry
+
+MOTION = json.loads((ROOT / "web" / "lite-settings.json").read_text(encoding="utf-8"))
 
 RECT_AND_LINE = '''<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50">
   <rect x="10" y="5" width="60" height="30"/>
@@ -44,14 +47,20 @@ def desktop(svg, settings, scale):
         machine.workspace.draw_z = settings["draw_z_mm"]
         machine.workspace.standoff_z = settings["standoff_z_mm"]
         machine.workspace.clearance_z = settings["clearance_z_mm"]
-        machine.motion_limits.max_axis_velocity_pct = settings["travel_speed_pct"]
+        machine.motion_limits.max_axis_velocity_pct = MOTION["travel_speed_pct"]
+        machine.motion_limits.max_axis_accel_pct = MOTION["axis_acceleration_pct"]
+        for name in ("max_cp_velocity_ms", "max_cp_accel_ms2", "apo_cdis_mm",
+                     "apo_cvel_pct", "apo_cptp_pct", "advance_run"):
+            setattr(machine.motion_limits, name, MOTION[name])
         machine.controller.program_name = settings["program_name"]
         machine.controller.curve_mode = "auto"
         machine.tool_library.mode = "simple"
         machine.tool_library.add(ToolDefinition(
             tool_id="marker", name="MARKER", tool_number=settings["tool_number"],
-            base_number=settings["base_number"], draw_speed_ms=settings["draw_speed_ms"],
-            plunge_speed_ms=settings["plunge_speed_ms"], retract_speed_ms=settings["retract_speed_ms"]))
+            base_number=settings["base_number"], draw_speed_ms=MOTION["draw_speed_ms"],
+            plunge_speed_ms=MOTION["plunge_speed_ms"], retract_speed_ms=MOTION["retract_speed_ms"],
+            draw_accel_ms2=MOTION["draw_accel_ms2"], plunge_accel_ms2=MOTION["plunge_accel_ms2"],
+            retract_accel_ms2=MOTION["retract_accel_ms2"]))
         geometry, report = direct_vector_geometry(
             imported.contours, output_profile=MotionCostProfile.from_controller(machine.controller))
         planned = ToolpathEngine(ToolpathOptions(order_strategy=OrderStrategy.AS_IMPORTED,
@@ -63,8 +72,7 @@ def desktop(svg, settings, scale):
 SETTINGS = {"width_mm": 120, "height_mm": 60, "origin": "Center",
             "offset_x_mm": 10, "offset_y_mm": -5, "tool_number": 4, "base_number": 7,
             "draw_z_mm": -2, "standoff_z_mm": 3, "clearance_z_mm": 20,
-            "draw_speed_ms": 0.06, "plunge_speed_ms": 0.02, "retract_speed_ms": 0.04,
-            "travel_speed_pct": 25, "program_name": "TEST_DRAW"}
+            "program_name": "TEST_DRAW"}
 
 
 class BridgeParityTests(unittest.TestCase):
@@ -73,12 +81,12 @@ class BridgeParityTests(unittest.TestCase):
         self.addCleanup(setattr, bridge, "_geometry_cache", None)
         with patch.object(bridge, "direct_vector_geometry", wraps=direct_vector_geometry) as fit:
             first = bridge.run({"action": "generate", "svg": RECT_AND_LINE, "settings": SETTINGS})
-            changed_machine = dict(SETTINGS, tool_number=8, draw_speed_ms=0.04)
+            changed_machine = dict(SETTINGS, tool_number=8)
             second = bridge.run({"action": "generate", "svg": RECT_AND_LINE, "settings": changed_machine})
             self.assertTrue(first["ok"] and second["ok"])
             self.assertEqual(fit.call_count, 1)
             self.assertIn("BAS(#TOOL, 8)", second["files"][0]["content"])
-            self.assertIn("V_DRAW    = 0.0400", second["files"][0]["content"])
+            self.assertIn(f"V_DRAW    = {MOTION['draw_speed_ms']:.4f}", second["files"][0]["content"])
             resized = dict(SETTINGS, width_mm=180, height_mm=90)
             third = bridge.run({"action": "generate", "svg": RECT_AND_LINE, "settings": resized})
             self.assertTrue(third["ok"])
@@ -122,8 +130,26 @@ class BridgeParityTests(unittest.TestCase):
         self.assertEqual(clean(file["content"]), clean(desktop_text))
         self.assertEqual(base64.b64decode(file["bytes_base64"]), file["content"].encode("cp1252"))
         self.assertNotIn(b"\n", base64.b64decode(file["bytes_base64"]).replace(b"\r\n", b""))
-        self.assertIn("V_TRAVEL = 25", file["content"])
+        self.assertIn(f"V_TRAVEL = {MOTION['travel_speed_pct']}", file["content"])
         return result
+
+    def test_preset_motion_reaches_krl_and_cannot_be_overridden(self):
+        result = bridge.run({"action": "generate", "svg": RECT_AND_LINE, "settings": SETTINGS})
+        self.assertTrue(result["ok"], result.get("error"))
+        text = result["files"][0]["content"]
+        self.assertIn(f"V_TRAVEL = {MOTION['travel_speed_pct']}", text)
+        self.assertIn(f"V_LIFT   = {min(40, MOTION['travel_speed_pct'])}", text)
+        self.assertIn(f"A_TRAVEL = {MOTION['axis_acceleration_pct']}", text)
+        for name, field in (("V_DRAW", "draw_speed_ms"), ("V_PLUNGE", "plunge_speed_ms"),
+                            ("V_RETRACT", "retract_speed_ms")):
+            self.assertRegex(text, rf"{name}\s*= {MOTION[field]:.4f}")
+        for name in ("travel_speed_pct", "axis_acceleration_pct", "draw_speed_ms",
+                     "plunge_speed_ms", "retract_speed_ms", "apo_cdis_mm"):
+            with self.subTest(name=name):
+                attempted = bridge.run({"action": "generate", "svg": RECT_AND_LINE,
+                                        "settings": dict(SETTINGS, **{name: 1})})
+                self.assertFalse(attempted["ok"])
+                self.assertIn("Motion settings are fixed", attempted["error"])
 
     def test_rect_and_line_with_placement_and_settings(self):
         result = self.assert_matches_desktop(RECT_AND_LINE, SETTINGS, 2)

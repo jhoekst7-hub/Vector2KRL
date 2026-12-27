@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 WEB = ROOT / "web"
 MARKER = ".vector2krl-web-build"
-ASSETS = ("index.html", "styles.css", "app.js", "worker.js", "bridge.py")
+ASSETS = ("index.html", "styles.css", "app.js", "worker.js", "bridge.py", "lite-settings.json")
 SAMPLES = ("tennessee-power-t.svg", "ut-applied-engineering.svg", "motion-lab.svg")
 
 
@@ -56,9 +56,13 @@ def build(output: Path) -> None:
         contents["samples/" + name] = (ROOT / "vector2krl_samples" / name).read_bytes()
     # One request replaces the separate bridge, manifest, and module requests
     # in the browser. Individual files remain in the build for local checks.
+    motion_preset = json.loads(contents["lite-settings.json"].decode("utf-8"))
+    if not isinstance(motion_preset, dict):
+        raise ValueError("Lite motion settings must be a JSON object.")
     bundle = {
         "bridge": contents["bridge.py"].decode("utf-8"),
         "modules": {name: contents["engine/" + name].decode("utf-8") for name in names},
+        "motion_preset": motion_preset,
     }
     contents["engine/bundle.json"] = json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 

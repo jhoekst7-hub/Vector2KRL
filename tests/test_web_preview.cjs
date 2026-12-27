@@ -5,6 +5,8 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../web/app.js'), 'utf8');
+const page = fs.readFileSync(path.join(__dirname, '../web/index.html'), 'utf8');
+const motion = JSON.parse(fs.readFileSync(path.join(__dirname, '../web/lite-settings.json'), 'utf8'));
 
 // SVG elements do not reflect a .hidden property to their hidden attribute.
 class FakeNode {
@@ -75,4 +77,15 @@ test('an empty preview hides the SVG and shows the empty state', () => {
   vm.runInContext(`showPreview({contours: []}, false);`, app.context);
   assert.equal(app.preview.hasAttribute('hidden'), true);
   assert.equal(app.elements.get('preview-empty').hidden, false);
+});
+
+test('motion speeds are displayed as a preset rather than editable inputs', () => {
+  const app = makeApp();
+  app.context.testMotion = motion;
+  vm.runInContext("handleWorkerMessage({data: {type: 'engine-ready', accelerated: true, motionPreset: testMotion}})", app.context);
+  const summary = app.elements.get('motion-summary').textContent;
+  assert.ok(summary.includes('Travel ' + motion.travel_speed_pct + '%'));
+  assert.ok(summary.includes('draw ' + motion.draw_speed_ms + ' m/s'));
+  assert.ok(summary.includes('axis acceleration ' + motion.axis_acceleration_pct + '%'));
+  assert.doesNotMatch(page, /name="(?:travel_speed_pct|draw_speed_ms|plunge_speed_ms|retract_speed_ms)"/);
 });

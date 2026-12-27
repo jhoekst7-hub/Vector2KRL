@@ -5,9 +5,10 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../web/worker.js'), 'utf8');
+const preset = JSON.parse(fs.readFileSync(path.join(__dirname, '../web/lite-settings.json'), 'utf8'));
 
 function createWorker({packageError = false, fetchFailures = 0} = {}) {
-  const events = [], files = new Map(), values = new Map();
+  const events = [], files = new Map(), values = new Map(), fetchOptions = [];
   let runtimeLoads = 0, requests = 0, installs = 0;
   const py = {
     FS: {mkdirTree() {}, writeFile(name, text) { files.set(name, text); }},
@@ -22,14 +23,15 @@ function createWorker({packageError = false, fetchFailures = 0} = {}) {
     self: {location: {href: 'https://example.invalid/Vector2KRL/worker.js'}, postMessage(message) { events.push(message); }},
     importScripts() {},
     async loadPyodide() { runtimeLoads++; return py; },
-    async fetch() {
+    async fetch(_url, options) {
       requests++;
+      fetchOptions.push(options);
       if (fetchFailures-- > 0) return {ok: false, status: 503};
-      return {ok: true, async json() { return {bridge: '# bridge', modules: {'engine.py': '# engine'}}; }};
+      return {ok: true, async json() { return {bridge: '# bridge', modules: {'engine.py': '# engine'}, motion_preset: preset}; }};
     },
   };
   vm.runInNewContext(source, scope);
-  return {scope, events, files, get counts() { return {runtimeLoads, requests, installs}; }};
+  return {scope, events, files, fetchOptions, get counts() { return {runtimeLoads, requests, installs}; }};
 }
 
 async function waitFor(events, predicate) {
@@ -52,6 +54,9 @@ test('warmup and an immediate request share one initialization', async () => {
   assert.deepEqual(worker.counts, {runtimeLoads: 1, requests: 1, installs: 1});
   assert.equal(worker.files.get('/app/engine/engine.py'), '# engine');
   assert.equal(worker.files.get('/app/bridge.py'), '# bridge');
+  assert.deepEqual(JSON.parse(worker.files.get('/app/lite-settings.json')), preset);
+  assert.equal(worker.events.find(event => event.type === 'engine-ready').motionPreset.draw_speed_ms, preset.draw_speed_ms);
+  assert.equal(worker.fetchOptions[0].cache, 'no-cache');
 });
 
 test('conversion remains available when optional acceleration fails', async () => {

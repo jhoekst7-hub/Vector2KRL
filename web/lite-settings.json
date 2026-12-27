@@ -1,0 +1,16 @@
+{
+  "travel_speed_pct": 10,
+  "axis_acceleration_pct": 10,
+  "draw_speed_ms": 0.04,
+  "plunge_speed_ms": 0.03,
+  "retract_speed_ms": 0.05,
+  "draw_accel_ms2": 2.5,
+  "plunge_accel_ms2": 1.0,
+  "retract_accel_ms2": 1.5,
+  "max_cp_velocity_ms": 2.0,
+  "max_cp_accel_ms2": 10.0,
+  "apo_cdis_mm": 0.2,
+  "apo_cvel_pct": 100,
+  "apo_cptp_pct": 50,
+  "advance_run": 5
+}
