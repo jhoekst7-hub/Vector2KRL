@@ -27,7 +27,7 @@ function createWorker({packageError = false, fetchFailures = 0} = {}) {
       requests++;
       fetchOptions.push(options);
       if (fetchFailures-- > 0) return {ok: false, status: 503};
-      return {ok: true, async json() { return {bridge: '# bridge', modules: {'engine.py': '# engine'}, motion_preset: preset}; }};
+      return {ok: true, async json() { return {bridge: '# bridge', modules: {'engine.py': '# engine'}, site_preset: preset}; }};
     },
   };
   vm.runInNewContext(source, scope);
@@ -55,7 +55,7 @@ test('warmup and an immediate request share one initialization', async () => {
   assert.equal(worker.files.get('/app/engine/engine.py'), '# engine');
   assert.equal(worker.files.get('/app/bridge.py'), '# bridge');
   assert.deepEqual(JSON.parse(worker.files.get('/app/lite-settings.json')), preset);
-  assert.equal(worker.events.find(event => event.type === 'engine-ready').motionPreset.draw_speed_ms, preset.draw_speed_ms);
+  assert.equal(worker.events.find(event => event.type === 'engine-ready').sitePreset.draw_speed_ms, preset.draw_speed_ms);
   assert.equal(worker.fetchOptions[0].cache, 'no-cache');
 });
 

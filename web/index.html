@@ -7,7 +7,7 @@
   <meta name="description" content="Prepare SVG artwork for review as a KUKA drawing program. Conversion runs on your computer.">
   <title>Vector2KRL Lite</title>
   <link rel="stylesheet" href="styles.css?v=3">
-  <script src="app.js?v=4" defer></script>
+  <script src="app.js?v=5" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -38,13 +38,14 @@
         <fieldset id="settings-fields" disabled>
           <div class="setup-section">
             <div class="section-title"><span class="step-number">2</span><h2>Size &amp; placement</h2></div>
-            <p class="field-note">Artwork bounds, in millimeters. Aspect ratio stays locked.</p>
+            <p class="field-note">Artwork size before rotation, in millimeters. Aspect ratio stays locked.</p>
             <div class="field-grid">
               <label>Width <span class="unit">mm</span><input id="width-mm" name="width_mm" type="number" min="0" step="any" inputmode="decimal" required></label>
               <label>Height <span class="unit">mm</span><input id="height-mm" name="height_mm" type="number" min="0" step="any" inputmode="decimal" required></label>
+              <label class="full">Artwork rotation <span class="unit">°</span><input id="rotation-deg" name="rotation_deg" type="number" min="-360" max="360" step="any" value="0" required><small>Counterclockwise around the artwork center, before placement.</small></label>
               <label class="full">Artwork origin<select id="origin" name="origin"><option>Bottom left</option><option>Bottom center</option><option>Bottom right</option><option>Center left</option><option>Center</option><option>Center right</option><option>Top left</option><option>Top center</option><option>Top right</option></select><small>The selected artwork point is placed at the offset below.</small></label>
-              <label>X offset <span class="unit">mm</span><input name="offset_x_mm" type="number" step="any" value="0" required></label>
-              <label>Y offset <span class="unit">mm</span><input name="offset_y_mm" type="number" step="any" value="0" required></label>
+              <label>X offset <span class="unit">mm</span><input id="offset-x-mm" name="offset_x_mm" type="number" step="any" value="0" required></label>
+              <label>Y offset <span class="unit">mm</span><input id="offset-y-mm" name="offset_y_mm" type="number" step="any" value="0" required></label>
             </div>
           </div>
           <div class="setup-section">
@@ -58,23 +59,8 @@
               <label>Clearance Z <span class="unit">mm</span><input name="clearance_z_mm" type="number" step="any" value="20" required></label>
               <label class="full">Program name<input name="program_name" type="text" value="DRAWING" maxlength="24" spellcheck="false" required><small>Use a valid KUKA program name.</small></label>
             </div>
-            <div class="preset-motion"><strong>Preset robot motion</strong><p id="motion-summary">Loading preset speeds.</p></div>
-            <div class="machine-note"><strong>Check your cell setup</strong><p>HOME, drawing orientation and payload below start with example values. Replace or verify them for your cell.</p></div>
-            <details class="advanced-settings"><summary>HOME, orientation &amp; payload <span>Example values</span></summary>
-              <p class="field-note">Enter the taught, collision-free HOME for your setup. Orientations are KUKA A/B/C angles in degrees.</p>
-              <div class="field-grid">
-                <label>HOME A1 <span class="unit">°</span><input name="home_a1" type="number" min="-360" max="360" step="any" value="0" required></label>
-                <label>HOME A2 <span class="unit">°</span><input name="home_a2" type="number" min="-360" max="360" step="any" value="-90" required></label>
-                <label>HOME A3 <span class="unit">°</span><input name="home_a3" type="number" min="-360" max="360" step="any" value="90" required></label>
-                <label>HOME A4 <span class="unit">°</span><input name="home_a4" type="number" min="-360" max="360" step="any" value="0" required></label>
-                <label>HOME A5 <span class="unit">°</span><input name="home_a5" type="number" min="-360" max="360" step="any" value="90" required></label>
-                <label>HOME A6 <span class="unit">°</span><input name="home_a6" type="number" min="-360" max="360" step="any" value="0" required></label>
-                <label>Drawing A <span class="unit">°</span><input name="orientation_a" type="number" min="-180" max="180" step="any" value="0" required></label>
-                <label>Drawing B <span class="unit">°</span><input name="orientation_b" type="number" min="-180" max="180" step="any" value="180" required></label>
-                <label>Drawing C <span class="unit">°</span><input name="orientation_c" type="number" min="-180" max="180" step="any" value="0" required></label>
-                <label>Payload mass <span class="unit">kg</span><input name="payload_kg" type="number" min="0" max="100" step="any" value="0.5" required><small>0 keeps the controller's current load.</small></label>
-              </div>
-            </details>
+            <div class="preset-motion"><strong>Preset robot settings</strong><p id="motion-summary">Loading preset speeds.</p><p id="cell-summary">Loading HOME and payload.</p></div>
+            <div class="machine-note"><strong>Check your cell setup</strong><p>HOME, tool orientation and payload are preset. Verify they match your cell; do not run the program if they do not.</p></div>
           </div>
           <div class="action-area"><button id="generate" type="submit" class="button button-primary">Generate paths <span aria-hidden="true">→</span></button><p>Strokes follow the SVG's source order. Change settings and regenerate as needed.</p></div>
         </fieldset>

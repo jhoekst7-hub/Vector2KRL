@@ -9,7 +9,7 @@ const NS = "http://www.w3.org/2000/svg";
 const state = {file: null, text: "", source: null, inspection: null, result: null, id: 0, selection: 0, view: null, fit: null, inFlight: false};
 
 function startWorker() {
-  worker = new Worker(new URL("worker.js?v=3", document.baseURI));
+  worker = new Worker(new URL("worker.js?v=4", document.baseURI));
   worker.onmessage = handleWorkerMessage;
   worker.onerror = handleWorkerError;
   worker.postMessage({type: "warmup"});
@@ -31,14 +31,18 @@ function setStatus(message, kind = "") {
 function number(value, places = 2) {
   return Number.isFinite(Number(value)) ? Number(value).toLocaleString(undefined, {maximumFractionDigits: places}) : "—";
 }
-function showMotionPreset(motion) {
+function showSitePreset(motion) {
   if (!motion) return;
   const value = n => number(n, 6);
   $("motion-summary").textContent =
     "Travel " + value(motion.travel_speed_pct) + "%; lift " + value(Math.min(40, motion.travel_speed_pct)) +
     "%; draw " + value(motion.draw_speed_ms) + " m/s; approach " + value(motion.plunge_speed_ms) +
     " m/s; retract " + value(motion.retract_speed_ms) + " m/s; axis acceleration " +
-    value(motion.axis_acceleration_pct) + "%. Speeds are preset.";
+    value(motion.axis_acceleration_pct) + "%.";
+  const home = [1,2,3,4,5,6].map(i => "A" + i + " " + value(motion["home_a" + i]) + "°").join(", ");
+  $("cell-summary").textContent = "HOME: " + home + "; payload " + value(motion.payload_kg) +
+    " kg; tool orientation A " + value(motion.orientation_a) + "°, B " + value(motion.orientation_b) +
+    "°, C " + value(motion.orientation_c) + "°.";
 }
 function sizeText(width, height) { return `${number(width)} × ${number(height)} mm`; }
 function setWarnings(warnings, pending = false) {
@@ -61,7 +65,7 @@ function clearOutput() {
   $("download-buttons").replaceChildren();
   $("download-hint").textContent = "Output files become available after generation.";
 }
-function invalidate() {
+function invalidate(previewChanged = false) {
   if (!state.inspection) return;
   const hadResult = Boolean(state.result);
   stopWork();
@@ -70,7 +74,7 @@ function invalidate() {
   $("metrics").hidden = true;
   setWarnings(state.inspection.warnings || []);
   setStatus("Settings changed · regenerate", "changed");
-  if (hadResult) showPreview(state.inspection, false);
+  if (hadResult || previewChanged) showArtworkPreview();
 }
 function post(action, settings = {}) {
   const id = ++state.id;
@@ -142,12 +146,45 @@ function updateDimensions(changed) {
     else $("width-mm").value = String(Number(($("height-mm").value * width / height).toPrecision(10)));
   }
 }
+function currentArtworkPreview() {
+  if (!state.inspection) return null;
+  const sourceWidth = Number(state.inspection.artwork.width_mm);
+  const sourceHeight = Number(state.inspection.artwork.height_mm);
+  const inputs = ["width-mm", "height-mm", "rotation-deg", "offset-x-mm", "offset-y-mm"];
+  if (inputs.some(id => $(id).value === "" || !Number.isFinite(Number($(id).value)))) return null;
+  const width = Number($("width-mm").value), height = Number($("height-mm").value);
+  const rotation = Number($("rotation-deg").value);
+  if (Math.abs(rotation) > 360 || width < 0 || height < 0 ||
+      (sourceWidth > 1e-12 && width <= 0) || (sourceHeight > 1e-12 && height <= 0)) return null;
+  const scale = sourceWidth > 1e-12 ? width / sourceWidth : height / sourceHeight;
+  if (!Number.isFinite(scale) || scale <= 0) return null;
+  const angle = rotation * Math.PI / 180, cosine = Math.cos(angle), sine = Math.sin(angle);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const rotated = (state.inspection.contours || []).map(contour => contour.filter(validPoint).map(point => {
+    const x = Number(point[0]) * scale, y = Number(point[1]) * scale;
+    const rx = cosine * x - sine * y, ry = sine * x + cosine * y;
+    x0 = Math.min(x0, rx); y0 = Math.min(y0, ry);
+    x1 = Math.max(x1, rx); y1 = Math.max(y1, ry);
+    return [rx, ry];
+  }));
+  if (!Number.isFinite(x0)) return null;
+  const origin = $("origin").value;
+  const anchorX = origin.endsWith("left") ? x0 : origin.endsWith("right") ? x1 : (x0 + x1) / 2;
+  const anchorY = origin.startsWith("Bottom") ? y0 : origin.startsWith("Top") ? y1 : (y0 + y1) / 2;
+  const dx = Number($("offset-x-mm").value) - anchorX, dy = Number($("offset-y-mm").value) - anchorY;
+  return {...state.inspection, contours: rotated.map(contour => contour.map(([x, y]) => [x + dx, y + dy]))};
+}
+function showArtworkPreview() {
+  const preview = currentArtworkPreview();
+  if (preview) showPreview(preview, false);
+}
+const artworkInputs = new Set(["width-mm", "height-mm", "rotation-deg", "origin", "offset-x-mm", "offset-y-mm"]);
 form.addEventListener("input", event => {
   if (event.target.id === "width-mm" || event.target.id === "height-mm") updateDimensions(event.target.id);
-  invalidate();
+  invalidate(artworkInputs.has(event.target.id));
 });
 form.addEventListener("change", event => {
-  if (event.target.tagName === "SELECT") invalidate();
+  if (event.target.tagName === "SELECT") invalidate(true);
 });
 form.addEventListener("submit", event => {
   event.preventDefault();
@@ -181,12 +218,13 @@ function handleWorkerMessage(event) {
   }
   if (message.type === "engine-ready") {
     $("engine-status").textContent = message.accelerated ? "Fast local engine ready." : "Local engine ready; faster geometry tools could not be loaded.";
-    showMotionPreset(message.motionPreset);
+    showSitePreset(message.sitePreset);
     return;
   }
   if (message.type === "engine-unavailable") {
     $("engine-status").textContent = "Engine unavailable. It will retry when you choose artwork.";
     $("motion-summary").textContent = "The engine must load to display the preset speeds.";
+    $("cell-summary").textContent = "The engine must load to display HOME and payload.";
     return;
   }
   if (message.type === "progress") {
@@ -218,7 +256,7 @@ function handleWorkerMessage(event) {
     fields.disabled = false;
     setWarnings(result.warnings || []);
     setStatus("Artwork ready", "ready");
-    showPreview(result, false);
+    showArtworkPreview();
   } else {
     state.result = result;
     setWarnings(result.warnings || []);
@@ -239,7 +277,7 @@ $("cancel-job").addEventListener("click", () => {
   if (state.inspection) {
     setWarnings(state.inspection.warnings || []);
     setStatus("Generation cancelled", "changed");
-    showPreview(state.inspection, false);
+    showArtworkPreview();
   } else {
     setStatus("Inspection cancelled", "changed");
     $("preview-empty").querySelector("strong").textContent = "Inspection cancelled";

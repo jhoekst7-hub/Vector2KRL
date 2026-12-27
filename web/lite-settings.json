@@ -12,5 +12,15 @@
   "apo_cdis_mm": 0.2,
   "apo_cvel_pct": 100,
   "apo_cptp_pct": 50,
-  "advance_run": 5
+  "advance_run": 5,
+  "home_a1": 0,
+  "home_a2": -90,
+  "home_a3": 90,
+  "home_a4": 0,
+  "home_a5": 90,
+  "home_a6": 0,
+  "orientation_a": 0,
+  "orientation_b": 180,
+  "orientation_c": 0,
+  "payload_kg": 0.5
 }

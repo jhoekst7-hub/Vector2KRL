@@ -1,6 +1,7 @@
 """Parity and validation checks for the browser's shared-engine adapter."""
 import base64
 import json
+import math
 import re
 import sys
 import tempfile
@@ -41,6 +42,7 @@ def desktop(svg, settings, scale):
             curve_tolerance=0.0025, unit_scale=scale, flip_y=True,
             origin_reference="Artwork bounds", origin_anchor=settings["origin"],
             origin_offset=(settings["offset_x_mm"], settings["offset_y_mm"]),
+            rotation_deg=settings.get("rotation_deg", 0),
             optimize_order=False))
         machine = MachineProfile(name="Vector2KRL Lite")
         machine.workspace.z_min, machine.workspace.z_max = -5000, 5000
@@ -49,18 +51,25 @@ def desktop(svg, settings, scale):
         machine.workspace.clearance_z = settings["clearance_z_mm"]
         machine.motion_limits.max_axis_velocity_pct = MOTION["travel_speed_pct"]
         machine.motion_limits.max_axis_accel_pct = MOTION["axis_acceleration_pct"]
+        machine.motion_limits.payload_kg = MOTION["payload_kg"]
+        for number in range(1, 7):
+            machine.home.values[f"A{number}"] = MOTION[f"home_a{number}"]
         for name in ("max_cp_velocity_ms", "max_cp_accel_ms2", "apo_cdis_mm",
                      "apo_cvel_pct", "apo_cptp_pct", "advance_run"):
             setattr(machine.motion_limits, name, MOTION[name])
         machine.controller.program_name = settings["program_name"]
         machine.controller.curve_mode = "auto"
         machine.tool_library.mode = "simple"
-        machine.tool_library.add(ToolDefinition(
+        tool = ToolDefinition(
             tool_id="marker", name="MARKER", tool_number=settings["tool_number"],
             base_number=settings["base_number"], draw_speed_ms=MOTION["draw_speed_ms"],
             plunge_speed_ms=MOTION["plunge_speed_ms"], retract_speed_ms=MOTION["retract_speed_ms"],
             draw_accel_ms2=MOTION["draw_accel_ms2"], plunge_accel_ms2=MOTION["plunge_accel_ms2"],
-            retract_accel_ms2=MOTION["retract_accel_ms2"]))
+            retract_accel_ms2=MOTION["retract_accel_ms2"])
+        tool.offset.a, tool.offset.b, tool.offset.c = (MOTION["orientation_a"],
+                                                      MOTION["orientation_b"],
+                                                      MOTION["orientation_c"])
+        machine.tool_library.add(tool)
         geometry, report = direct_vector_geometry(
             imported.contours, output_profile=MotionCostProfile.from_controller(machine.controller))
         planned = ToolpathEngine(ToolpathOptions(order_strategy=OrderStrategy.AS_IMPORTED,
@@ -87,10 +96,16 @@ class BridgeParityTests(unittest.TestCase):
             self.assertEqual(fit.call_count, 1)
             self.assertIn("BAS(#TOOL, 8)", second["files"][0]["content"])
             self.assertIn(f"V_DRAW    = {MOTION['draw_speed_ms']:.4f}", second["files"][0]["content"])
+            rotated = bridge.run({"action": "generate", "svg": RECT_AND_LINE,
+                                  "settings": dict(SETTINGS, rotation_deg=90)})
+            self.assertTrue(rotated["ok"], rotated.get("error"))
+            self.assertEqual(fit.call_count, 2)
+            self.assertAlmostEqual(rotated["artwork"]["width_mm"], 60)
+            self.assertAlmostEqual(rotated["artwork"]["height_mm"], 120)
             resized = dict(SETTINGS, width_mm=180, height_mm=90)
             third = bridge.run({"action": "generate", "svg": RECT_AND_LINE, "settings": resized})
             self.assertTrue(third["ok"])
-            self.assertEqual(fit.call_count, 2)
+            self.assertEqual(fit.call_count, 3)
             self.assertAlmostEqual(third["artwork"]["width_mm"], 180)
 
     def test_bundled_vector_artwork_generates_krl(self):
@@ -149,7 +164,21 @@ class BridgeParityTests(unittest.TestCase):
                 attempted = bridge.run({"action": "generate", "svg": RECT_AND_LINE,
                                         "settings": dict(SETTINGS, **{name: 1})})
                 self.assertFalse(attempted["ok"])
-                self.assertIn("Motion settings are fixed", attempted["error"])
+                self.assertIn("Robot settings are fixed", attempted["error"])
+
+    def test_artwork_rotation_preserves_size_and_places_rotated_bounds(self):
+        rotated = dict(SETTINGS, rotation_deg=90)
+        result = self.assert_matches_desktop(RECT_AND_LINE, rotated, 2)
+        for actual, expected in zip(result["artwork"]["bounds_mm"], [-20, -65, 40, 55]):
+            self.assertAlmostEqual(actual, expected, places=6)
+        for angle in (-45, 45):
+            with self.subTest(angle=angle):
+                result = bridge.run({"action": "inspect", "svg": RECT_AND_LINE,
+                                     "settings": dict(SETTINGS, rotation_deg=angle)})
+                self.assertTrue(result["ok"], result.get("error"))
+                extent = (120 + 60) / math.sqrt(2)
+                self.assertAlmostEqual(result["artwork"]["width_mm"], extent, places=6)
+                self.assertAlmostEqual(result["artwork"]["height_mm"], extent, places=6)
 
     def test_rect_and_line_with_placement_and_settings(self):
         result = self.assert_matches_desktop(RECT_AND_LINE, SETTINGS, 2)
@@ -192,29 +221,31 @@ class BridgeParityTests(unittest.TestCase):
         self.assertTrue(result["ok"], result.get("error"))
         self.assertEqual(result["artwork"]["bounds_mm"][:2], [8000, -8000])
 
-    def test_cell_specific_home_orientation_and_load_reach_krl(self):
-        settings = dict(SETTINGS, home_a1=12, home_a2=-42, home_a3=73,
-                        home_a4=21, home_a5=64, home_a6=-30,
-                        orientation_a=15, orientation_b=160, orientation_c=-20,
-                        payload_kg=2.25)
-        result = bridge.run({"action": "generate", "svg": RECT_AND_LINE, "settings": settings})
+    def test_preset_home_orientation_and_load_reach_krl(self):
+        result = bridge.run({"action": "generate", "svg": RECT_AND_LINE, "settings": SETTINGS})
         self.assertTrue(result["ok"], result.get("error"))
         home = result["moves"][0]
         self.assertEqual(home["kind"], "home")
-        self.assertEqual(home["axis"], {"A1": 12, "A2": -42, "A3": 73,
-                                        "A4": 21, "A5": 64, "A6": -30})
+        self.assertEqual(home["axis"], {f"A{i}": MOTION[f"home_a{i}"] for i in range(1, 7)})
         draw = next(m for m in result["moves"] if m["kind"] == "draw")
-        self.assertEqual((draw["a"], draw["b"], draw["c"]), (15, 160, -20))
+        self.assertEqual((draw["a"], draw["b"], draw["c"]),
+                         tuple(MOTION[f"orientation_{axis}"] for axis in "abc"))
         text = result["files"][0]["content"]
-        self.assertIn("A1 12.000,A2 -42.000,A3 73.000,A4 21.000,A5 64.000,A6 -30.000", text)
-        self.assertIn("A 15.000,B 160.000,C -20.000", text)
-        self.assertIn("$LOAD.M = 2.250", text)
-        self.assertTrue(any("A1=12" in w and "A6=-30" in w for w in result["warnings"]))
-        self.assertTrue(any("2.25 kg" in w for w in result["warnings"]))
+        self.assertIn(",".join(f"A{i} {MOTION[f'home_a{i}']:.3f}" for i in range(1, 7)), text)
+        self.assertIn(",".join(f"{axis.upper()} {MOTION[f'orientation_{axis}']:.3f}" for axis in "abc"), text)
+        if MOTION["payload_kg"]:
+            self.assertIn(f"$LOAD.M = {MOTION['payload_kg']:.3f}", text)
+        for name in [*(f"home_a{i}" for i in range(1, 7)),
+                     *(f"orientation_{axis}" for axis in "abc"), "payload_kg"]:
+            with self.subTest(name=name):
+                attempted = bridge.run({"action": "generate", "svg": RECT_AND_LINE,
+                                        "settings": dict(SETTINGS, **{name: 1})})
+                self.assertFalse(attempted["ok"])
+                self.assertIn("Robot settings are fixed", attempted["error"])
 
     def test_zero_payload_explicitly_warns_no_load_is_set(self):
-        result = bridge.run({"action": "generate", "svg": RECT_AND_LINE,
-                             "settings": {"payload_kg": 0}})
+        with patch.dict(bridge.SITE_PRESET, {"payload_kg": 0}):
+            result = bridge.run({"action": "generate", "svg": RECT_AND_LINE})
         self.assertTrue(result["ok"], result.get("error"))
         self.assertNotIn("$LOAD.M =", result["files"][0]["content"])
         self.assertTrue(any("does not set $LOAD.M" in w for w in result["warnings"]))

@@ -39,6 +39,9 @@ function makeApp() {
   class Worker { postMessage() {} terminate() {} }
   const context = vm.createContext({document, Worker, URL, setTimeout, console});
   vm.runInContext(source, context);
+  for (const [id, value] of Object.entries({'rotation-deg': '0', 'offset-x-mm': '0', 'offset-y-mm': '0', origin: 'Bottom left'})) {
+    document.getElementById(id).value = value;
+  }
   return {context, elements, preview};
 }
 
@@ -79,13 +82,32 @@ test('an empty preview hides the SVG and shows the empty state', () => {
   assert.equal(app.elements.get('preview-empty').hidden, false);
 });
 
-test('motion speeds are displayed as a preset rather than editable inputs', () => {
+test('robot presets are displayed without editable speed, HOME, payload, or orientation inputs', () => {
   const app = makeApp();
   app.context.testMotion = motion;
-  vm.runInContext("handleWorkerMessage({data: {type: 'engine-ready', accelerated: true, motionPreset: testMotion}})", app.context);
+  vm.runInContext("handleWorkerMessage({data: {type: 'engine-ready', accelerated: true, sitePreset: testMotion}})", app.context);
   const summary = app.elements.get('motion-summary').textContent;
   assert.ok(summary.includes('Travel ' + motion.travel_speed_pct + '%'));
   assert.ok(summary.includes('draw ' + motion.draw_speed_ms + ' m/s'));
   assert.ok(summary.includes('axis acceleration ' + motion.axis_acceleration_pct + '%'));
-  assert.doesNotMatch(page, /name="(?:travel_speed_pct|draw_speed_ms|plunge_speed_ms|retract_speed_ms)"/);
+  assert.ok(app.elements.get('cell-summary').textContent.includes('payload ' + motion.payload_kg + ' kg'));
+  assert.doesNotMatch(page, /name="(?:travel_speed_pct|draw_speed_ms|plunge_speed_ms|retract_speed_ms|home_a[1-6]|orientation_[abc]|payload_kg)"/);
+  assert.match(page, /name="rotation_deg"/);
+});
+
+test('rotation preview preserves original size and places rotated bounds at the selected origin', () => {
+  const app = makeApp();
+  const coords = vm.runInContext(`
+    state.inspection = {artwork: {width_mm: 60, height_mm: 30},
+      contours: [[[0,0],[60,0],[60,30],[0,30],[0,0]]]};
+    $('width-mm').value = '120'; $('height-mm').value = '60';
+    $('rotation-deg').value = '90'; $('origin').value = 'Center';
+    $('offset-x-mm').value = '10'; $('offset-y-mm').value = '-5';
+    currentArtworkPreview().contours[0];
+  `, app.context);
+  const expected = [[40,-65],[40,55],[-20,55],[-20,-65],[40,-65]];
+  for (let i = 0; i < expected.length; i++) {
+    assert.ok(Math.abs(coords[i][0] - expected[i][0]) < 1e-9);
+    assert.ok(Math.abs(coords[i][1] - expected[i][1]) < 1e-9);
+  }
 });

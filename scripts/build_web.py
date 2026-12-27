@@ -56,13 +56,13 @@ def build(output: Path) -> None:
         contents["samples/" + name] = (ROOT / "vector2krl_samples" / name).read_bytes()
     # One request replaces the separate bridge, manifest, and module requests
     # in the browser. Individual files remain in the build for local checks.
-    motion_preset = json.loads(contents["lite-settings.json"].decode("utf-8"))
-    if not isinstance(motion_preset, dict):
-        raise ValueError("Lite motion settings must be a JSON object.")
+    site_preset = json.loads(contents["lite-settings.json"].decode("utf-8"))
+    if not isinstance(site_preset, dict):
+        raise ValueError("Lite robot settings must be a JSON object.")
     bundle = {
         "bridge": contents["bridge.py"].decode("utf-8"),
         "modules": {name: contents["engine/" + name].decode("utf-8") for name in names},
-        "motion_preset": motion_preset,
+        "site_preset": site_preset,
     }
     contents["engine/bundle.json"] = json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 

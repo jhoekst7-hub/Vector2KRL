@@ -36,8 +36,8 @@ def main() -> None:
     bundle = json.loads((SITE / "engine" / "bundle.json").read_text(encoding="utf-8"))
     if bundle["bridge"] != (SITE / "bridge.py").read_bytes().decode("utf-8"):
         raise AssertionError("Bundled bridge does not match the packaged bridge")
-    if bundle["motion_preset"] != json.loads((SITE / "lite-settings.json").read_text(encoding="utf-8")):
-        raise AssertionError("Bundled motion preset does not match the packaged preset")
+    if bundle["site_preset"] != json.loads((SITE / "lite-settings.json").read_text(encoding="utf-8")):
+        raise AssertionError("Bundled robot preset does not match the packaged preset")
     if set(bundle["modules"]) != set(names):
         raise AssertionError("Bundled engine module list differs from the manifest")
     for name in names:
@@ -58,7 +58,7 @@ def main() -> None:
             with opener.open(base + path, timeout=10) as response:
                 if response.read() != (SITE / path).read_bytes():
                     raise AssertionError(f"Unexpected response for {path}")
-        for path, version in (("app.js", 4), ("styles.css", 3), ("worker.js", 3), ("engine/bundle.json", 3)):
+        for path, version in (("app.js", 5), ("styles.css", 3), ("worker.js", 4), ("engine/bundle.json", 4)):
             with opener.open(base + path + f"?v={version}", timeout=10) as response:
                 if response.read() != (SITE / path).read_bytes():
                     raise AssertionError(f"Unexpected versioned response for {path}")

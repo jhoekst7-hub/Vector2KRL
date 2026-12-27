@@ -28,22 +28,30 @@ modules and bridge into `engine/bundle.json` for faster browser startup.
 The browser loads NumPy and Shapely to accelerate geometry checks, and falls
 back to the standard-library implementation if those packages cannot load.
 
-## Publisher-controlled robot motion
+## Publisher-controlled robot settings
 
 The Lite site uses the values in `web/lite-settings.json` for every generated
-job. The page displays the preset speeds, but visitors cannot edit them in the
-form. They can still enter their cell-specific tool and base, heights, HOME,
-orientation, and payload. The initial motion settings match the saved desktop
-profile selected when this site was configured.
+job. The page displays the preset speeds, HOME, tool orientation, and payload,
+but visitors cannot edit them in the form. They can still enter their tool and
+base numbers, heights, and artwork placement and rotation. The initial preset
+matches the saved desktop profile selected when this site was configured.
 
 To change the preset, edit `web/lite-settings.json` in the repository and push
 the reviewed change to `main`; GitHub Actions validates and deploys it. The
 important fields are `travel_speed_pct` (axis travel speed limit),
 `axis_acceleration_pct`, and `draw_speed_ms`, `plunge_speed_ms`, and
 `retract_speed_ms` (Cartesian speeds in m/s). The remaining fields control the
-Cartesian acceleration and motion limits, blending, and advance run. Lift
+Cartesian acceleration and motion limits, blending, advance run, HOME axis
+angles (`home_a1` through `home_a6`, in degrees), drawing tool orientation
+(`orientation_a`/`b`/`c`, in degrees), and payload (`payload_kg`). Lift
 speed is the lower of 40% and the travel speed limit. Review the generated KRL
 after changes and test it in the correct KUKA simulator.
+
+Artwork rotation is counterclockwise around the artwork center, followed by
+placing the selected point of its rotated bounds at the requested offsets.
+Width and height describe the unrotated artwork so rotating does not resize it.
+Do not run a program when its preset HOME, orientation, or payload does not
+match the cell.
 
 The application runs on the visitor's computer. These settings lock the normal
 website workflow; they cannot prevent someone from modifying a local copy or

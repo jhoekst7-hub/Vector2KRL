@@ -30,7 +30,7 @@ _LENGTH_TO_MM = {"mm": 1.0, "cm": 10.0, "in": 25.4, "pt": 25.4 / 72,
 _PHYSICAL_UNITS = {"mm", "cm", "in", "pt", "pc"}
 _ORIGINS = {"Bottom left", "Bottom center", "Bottom right", "Center left",
             "Center", "Center right", "Top left", "Top center", "Top right"}
-MOTION_PRESET = json.loads(Path(__file__).with_name("lite-settings.json").read_text(encoding="utf-8"))
+SITE_PRESET = json.loads(Path(__file__).with_name("lite-settings.json").read_text(encoding="utf-8"))
 _geometry_cache = None
 
 
@@ -105,10 +105,10 @@ def _optional_dimension(settings, name):
     return _number(settings, name, 0, 0, 10000)
 
 
-def _motion_settings():
-    """Validate the publisher-controlled motion settings used by every Lite job."""
-    if not isinstance(MOTION_PRESET, dict):
-        raise ValueError("The preset motion settings must be an object.")
+def _preset_settings():
+    """Validate the publisher-controlled settings used by every Lite job."""
+    if not isinstance(SITE_PRESET, dict):
+        raise ValueError("The preset robot settings must be an object.")
     rules = {
         "travel_speed_pct": (1, 60, True),
         "axis_acceleration_pct": (1, 100, True),
@@ -124,15 +124,25 @@ def _motion_settings():
         "apo_cvel_pct": (1, 100, True),
         "apo_cptp_pct": (1, 100, True),
         "advance_run": (0, 5, True),
+        "home_a1": (-360, 360, False),
+        "home_a2": (-360, 360, False),
+        "home_a3": (-360, 360, False),
+        "home_a4": (-360, 360, False),
+        "home_a5": (-360, 360, False),
+        "home_a6": (-360, 360, False),
+        "orientation_a": (-180, 180, False),
+        "orientation_b": (-180, 180, False),
+        "orientation_c": (-180, 180, False),
+        "payload_kg": (0, 100, False),
     }
-    motion = {name: _number(MOTION_PRESET, name, None, low, high, integer=integer)
+    preset = {name: _number(SITE_PRESET, name, None, low, high, integer=integer)
               for name, (low, high, integer) in rules.items()}
-    if any(motion[name] > motion["max_cp_velocity_ms"]
+    if any(preset[name] > preset["max_cp_velocity_ms"]
            for name in ("draw_speed_ms", "plunge_speed_ms", "retract_speed_ms")):
         raise ValueError("A preset speed exceeds the preset maximum Cartesian speed.")
-    if motion["draw_accel_ms2"] > motion["max_cp_accel_ms2"]:
+    if preset["draw_accel_ms2"] > preset["max_cp_accel_ms2"]:
         raise ValueError("Preset drawing acceleration exceeds the preset maximum Cartesian acceleration.")
-    return motion
+    return preset
 
 
 def _settings(settings):
@@ -144,31 +154,22 @@ def _settings(settings):
     name = settings.get("program_name", "DRAW")
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,23}", name):
         raise ValueError("Program name must start with a letter and contain at most 24 letters, digits, or underscores.")
-    motion = _motion_settings()
-    if any(key in settings for key in motion):
-        raise ValueError("Motion settings are fixed by the website and cannot be changed for a job.")
+    preset = _preset_settings()
+    if any(key in settings for key in preset):
+        raise ValueError("Robot settings are fixed by the website and cannot be changed for a job.")
     return {
         "width_mm": _optional_dimension(settings, "width_mm"),
         "height_mm": _optional_dimension(settings, "height_mm"),
         "origin": origin,
         "offset_x_mm": _number(settings, "offset_x_mm", 0, -10000, 10000),
         "offset_y_mm": _number(settings, "offset_y_mm", 0, -10000, 10000),
+        "rotation_deg": _number(settings, "rotation_deg", 0, -360, 360),
         "tool_number": _number(settings, "tool_number", 3, 1, 16, integer=True),
         "base_number": _number(settings, "base_number", 3, 1, 32, integer=True),
         "draw_z_mm": _number(settings, "draw_z_mm", 0, -5000, 5000),
         "standoff_z_mm": _number(settings, "standoff_z_mm", 5, -5000, 5000),
         "clearance_z_mm": _number(settings, "clearance_z_mm", 25, -5000, 5000),
-        **motion,
-        "home_a1": _number(settings, "home_a1", 0, -360, 360),
-        "home_a2": _number(settings, "home_a2", -90, -360, 360),
-        "home_a3": _number(settings, "home_a3", 90, -360, 360),
-        "home_a4": _number(settings, "home_a4", 0, -360, 360),
-        "home_a5": _number(settings, "home_a5", 90, -360, 360),
-        "home_a6": _number(settings, "home_a6", 0, -360, 360),
-        "orientation_a": _number(settings, "orientation_a", 0, -180, 180),
-        "orientation_b": _number(settings, "orientation_b", 180, -180, 180),
-        "orientation_c": _number(settings, "orientation_c", 0, -180, 180),
-        "payload_kg": _number(settings, "payload_kg", 0.5, 0, 100),
+        **preset,
         "program_name": name,
     }
 
@@ -186,11 +187,14 @@ def _import(path, settings, scale=1.0):
     # ratio; the requested final dimensions were validated above instead.
     options.unit_scale = scale
     options.origin_offset = (settings["offset_x_mm"], settings["offset_y_mm"])
+    options.rotation_deg = settings["rotation_deg"]
     return load(path, options)
 
 
 def _scaled_import(path, settings):
-    initial = _import(path, settings)
+    # Width and height describe the original drawing, so rotating it cannot
+    # silently resize the job or cause an aspect-ratio validation error.
+    initial = _import(path, {**settings, "rotation_deg": 0})
     if not initial.contours:
         raise ValueError("No supported vector geometry found. Convert text to outlines and embedded images to paths.")
     if any(not math.isfinite(coordinate)
@@ -220,7 +224,8 @@ def _scaled_import(path, settings):
             raise ValueError("Width and height must preserve the SVG artwork's aspect ratio.")
     if not math.isfinite(scale) or scale <= 0 or scale > 1_000_000:
         raise ValueError("The requested artwork scale is outside the supported range.")
-    result = initial if abs(scale - 1.0) < 1e-12 else _import(path, settings, scale)
+    result = (initial if abs(scale - 1.0) < 1e-12 and abs(settings["rotation_deg"]) < 1e-12
+              else _import(path, settings, scale))
     if any(not math.isfinite(coordinate)
            for contour in result.contours for point in contour for coordinate in point):
         raise ValueError("Artwork contains non-finite coordinates after scaling.")
@@ -273,7 +278,7 @@ def _serialize_move(move):
 def _fit_geometry(svg, settings, artwork, output_profile):
     """Reuse the last fitted drawing when only robot settings have changed."""
     global _geometry_cache
-    key = (svg, settings["width_mm"], settings["height_mm"], settings["origin"],
+    key = (svg, settings["width_mm"], settings["height_mm"], settings["rotation_deg"], settings["origin"],
            settings["offset_x_mm"], settings["offset_y_mm"], output_profile)
     if _geometry_cache is None or _geometry_cache[0] != key:
         geometry, report = direct_vector_geometry(artwork.contours, output_profile=output_profile)
